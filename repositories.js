@@ -1,4 +1,5 @@
 import { saveJSON } from './io.js'
+import { getDataDir } from './platform.js'
 import { execFileSync } from 'node:child_process'
 import { readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -79,7 +80,7 @@ export async function folderShortcuts() {
   const roots =
     process.platform === 'win32'
       ? [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((letter) => letter + ':\\')
-      : ['/']
+      : ['/', join(homedir(), 'Desktop'), join(homedir(), 'Documents')]
   const drives = await Promise.all(
     roots.map(async (path) => {
       try {
@@ -93,7 +94,7 @@ export async function folderShortcuts() {
 export function repositories({
   demo = false,
   cwd = process.cwd(),
-  file = join(process.env.LOCALAPPDATA, 'ZBug', 'repositories.json'),
+  file = join(getDataDir(), 'repositories.json'),
 } = {}) {
   let launch
   if (!demo) {

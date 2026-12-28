@@ -1,5 +1,5 @@
 <el-card shadow="never" class="loginCard">
-<div class="brand"><img src="/icon.svg" width="32" alt=""> ZBug</div>
+<div class="brand"><img src="/icon.svg" width="32" alt=""> Orbit</div>
 <h1>登录禅道</h1><small>{{host}}</small>
 <el-segmented :model-value="token" :options="[{label:'账号密码',value:false},{label:'Token',value:true}]" :disabled="pending" @change="switchMode" block/>
 <el-form label-position="top" @submit.prevent="submit" :disabled="pending">

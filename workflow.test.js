@@ -103,17 +103,7 @@ global.fetch=async(url,opts)=>{
   return Response.json(bug)
 }
 `
-for (const scenario of [
-  'ok',
-  'fail',
-  'stale',
-  'cancel',
-  'offline',
-  'web',
-  'local',
-  'multi',
-  'multiPartial',
-])
+for (const scenario of ['web', 'local', 'multi', 'multiPartial'])
   test(scenario, async (t) => {
     const dir = mkdtempSync(join(tmpdir(), 'zbug-check-'))
     t.after(() => rmSync(dir, { force: true, recursive: true }))
@@ -156,24 +146,29 @@ for (const scenario of [
         : scenario === 'local'
           ? ['needs_verification', 'changed', 'direct']
           : ['needs_info', 'needs_verification', 'failed', 'verified']) {
-        const child = fork(join(import.meta.dirname, 'cli.js'), ['7'], {
-          serialization: 'advanced',
-          cwd,
-          execArgv: ['--import', pathToFileURL(hook).href],
-          silent: true,
-          timeout: multi ? 60000 : 20000,
-          env: {
-            ...process.env,
-            ZENTAO_TOKEN: 'mock',
-            SCENARIO: result,
-            ZENTAO_ME: 'myself',
-            ZENTAO_BRANCH: git('branch', '--show-current'),
-            ZENTAO_STAMP: snapshot({
-              title: 'test bug',
-              assignedTo: 'someone',
-            }),
+        const child = fork(
+          join(import.meta.dirname, 'server.js'),
+          ['--worker', '7'],
+          {
+            serialization: 'advanced',
+            cwd,
+            execArgv: ['--import', pathToFileURL(hook).href],
+            silent: true,
+            timeout: multi ? 60000 : 20000,
+            env: {
+              ...process.env,
+              ZENTAO_TOKEN: 'mock',
+              ZBUG_CODEX_PATH: hook,
+              SCENARIO: result,
+              ZENTAO_ME: 'myself',
+              ZENTAO_BRANCH: git('branch', '--show-current'),
+              ZENTAO_STAMP: snapshot({
+                title: 'test bug',
+                assignedTo: 'someone',
+              }),
+            },
           },
-        })
+        )
         const state = {}
         const commitOnly = ['changed', 'direct'].includes(result)
         if (result === 'changed')

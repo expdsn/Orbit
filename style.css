@@ -38,6 +38,7 @@ header:not(.el-dialog__header) {
   gap: 10px;
 }
 .brand {
+  white-space: nowrap;
   color: var(--el-color-primary);
   font-weight: 750;
   font-size: 21px;

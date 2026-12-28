@@ -6,7 +6,6 @@ test('网页登录、隔离凭据、注销、换账号和只读模式', async (t
   let cleared = false
   const { server, key } = serve(
     null,
-    false,
     true,
     async ({ account, secret }) => {
       if (secret !== 'correct') throw Error(secret)

@@ -1,6 +1,5 @@
-#!/usr/bin/env node
 import { origin } from './shared.js'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import {
   readFileSync,
   writeFileSync,
@@ -11,67 +10,33 @@ import {
 } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
-import { createInterface } from 'node:readline/promises'
 import { inside, runRepair, git } from './multi.js'
 import {
   api,
-  account,
   clean,
   check,
   snapshot,
   ownership,
-  scopeName,
 } from './api.js'
+import {
+  loadToken,
+  saveToken,
+  clearToken,
+  tokenFingerprint,
+  findCodexCli,
+} from './platform.js'
 
 const base = origin + '/api.php/v1'
-const [mode = '', arg] = process.argv.slice(2)
-const log = console.log
-const cred = (action, input = '') =>
-  execFileSync(
-    'powershell.exe',
-    [
-      '-NoProfile',
-      '-NonInteractive',
-      '-File',
-      join(import.meta.dirname, 'credentials.ps1'),
-      action,
-    ],
-    { input: input + '\n', encoding: 'utf8' },
-  ).trim()
-async function ask(label) {
-  check(process.stdin.isTTY, '需要交互式终端')
-  const rl = createInterface({ input: process.stdin, output: process.stdout })
-  try {
-    return (await rl.question(label + ' ')).trim()
-  } finally {
-    rl.close()
-  }
-}
-async function secret() {
-  const { default: password } = await import('@inquirer/password')
-  return password({ message: '请输入凭据（隐藏输入）', mask: false })
-}
-async function login(form) {
-  const fromEnv = !form && mode !== 'login' && !!process.env.ZENTAO_TOKEN
-  const path = join(process.env.LOCALAPPDATA, 'zbug-172.18.120.92-8888.token')
-  const fingerprint = () =>
-    existsSync(path) ? readFileSync(path, 'utf8') : null
-  let saved = fromEnv ? null : fingerprint()
-  let token =
-    form || mode === 'login' ? '' : process.env.ZENTAO_TOKEN || cred('load')
+
+export async function login(form) {
+  const fromEnv = !form && !!process.env.ZENTAO_TOKEN
+  let saved = fromEnv ? null : tokenFingerprint()
+  let token = form ? '' : process.env.ZENTAO_TOKEN || loadToken()
   const save = !token
   if (save) {
-    if (mode === 'web' && !form) return null
-    if (!form)
-      log(
-        base +
-          ' 使用明文 HTTP，仅在可信内网继续。Token 将用 Windows 当前用户加密保存。',
-      )
-    const user = form
-      ? form.account.trim()
-      : await ask('输入账号后提供密码，或直接回车后粘贴 Token，输入 q 退出')
-    check(form || user !== 'q', '取消')
-    const value = form ? form.secret : await secret()
+    if (!form) return null
+    const user = form.account.trim()
+    const value = form.secret
     check(value, '未输入凭据')
     token = user
       ? (await api(base).call('/tokens', { account: user, password: value }))
@@ -84,11 +49,10 @@ async function login(form) {
   const me = (profile.profile ?? profile).account
   check(typeof me === 'string' && me.length, '无法确定当前账号')
   if (save) {
-    cred('save', token)
-    saved = fingerprint()
+    saveToken(token)
+    saved = tokenFingerprint()
   }
-  const current = () => fromEnv || (!!saved && saved === fingerprint())
-  log('禅道账号', clean(me))
+  const current = () => fromEnv || (!!saved && saved === tokenFingerprint())
   return {
     client,
     me,
@@ -96,11 +60,12 @@ async function login(form) {
     current,
     fromEnv,
     logout() {
-      if (!fromEnv && current()) cred('clear')
+      if (!fromEnv && current()) clearToken()
     },
     displayName: clean((profile.profile ?? profile).realname) || me,
   }
 }
+
 function runFix(
   b,
   { note = '', files = [], previous, verifyOnly, targets = [] } = {},
@@ -126,16 +91,8 @@ function runFix(
         additionalProperties: false,
       }),
     )
-    const cli = join(
-      process.env.APPDATA,
-      'npm',
-      'node_modules',
-      '@openai',
-      'codex',
-      'bin',
-      'codex.js',
-    )
-    check(existsSync(cli), '请先通过 npm 安装 @openai/codex')
+    const codex = findCodexCli()
+    check(codex, '请先安装 @openai/codex 并确保 codex 在 PATH 中')
     const imageArgs = files.flatMap(({ type, buffer }, i) => {
       check(
         ['png', 'jpeg', 'webp'].includes(type) && Buffer.isBuffer(buffer),
@@ -174,9 +131,9 @@ function runFix(
     const env = { ...process.env }
     for (const k of Object.keys(env)) if (/^zentao_/i.test(k)) delete env[k]
     const child = spawnSync(
-      process.execPath,
+      codex.command,
       [
-        cli,
+        ...codex.args,
         'exec',
         ...targets.slice(1).flatMap((t) => ['--add-dir', t.path]),
         ...imageArgs,
@@ -198,7 +155,6 @@ function runFix(
     process.send?.({
       report: clean(report.summary) + '\n验证 ' + clean(report.tests),
     })
-    log(clean(report.summary), '\n验证', clean(report.tests))
     if (
       report.verified === true &&
       report.outcome === 'verified' &&
@@ -212,45 +168,21 @@ function runFix(
     rmSync(dir, { recursive: true, force: true })
   }
 }
-const help =
-  'zbug          列出可见项目和产品的 Bug，输入 ID 修复\nzbug list     只读列表\nzbug 123      直接选择 #123\nzbug login    更新登录\nzbug logout   清除本机缓存\nzbug retry    重试当前仓库上次未完成的回写'
-async function main() {
-  if (['--help', '-h', 'help'].includes(mode))
-    return log(
-      'zbug web      打开本地管理界面（--login 显示登录页，--readonly 只读，--demo 体验模拟数据）\n' +
-        help,
-    )
-  if (mode === 'web') {
-    check(
-      !arg || ['--demo', '--readonly', '--login'].includes(arg),
-      '用法 zbug web [--demo | --readonly | --login]',
-    )
-    const demo = arg === '--demo'
-    const { serve } = await import('./web.js')
-    if (demo) return serve(null)
-    const auth = arg === '--login' ? null : await login().catch(() => null)
-    return serve(auth, true, arg === '--readonly', login)
-  }
+
+async function runWorker(mode) {
   check(
-    !arg &&
-      (['', 'list', 'login', 'logout', 'retry'].includes(mode) ||
-        /^[1-9]\d*$/.test(mode)),
-    help,
+    mode === 'retry' || /^[1-9]\d*$/.test(mode),
+    '无效的任务参数',
   )
-  if (mode === 'logout') return void cred('clear')
-  const edit = !['list', 'login'].includes(mode)
-  let pending
-  if (edit) {
-    process.chdir(git('rev-parse', '--show-toplevel'))
-    log('仓库', process.cwd())
-    pending = resolve(git('rev-parse', '--git-path', 'zbug-pending.json'))
-    check(
-      mode === 'retry' || !existsSync(pending),
-      '有未完成回写，请先运行 zbug retry 或核对 ' + pending,
-    )
-  }
-  const { client, me } = await login()
-  if (mode === 'login') return
+  process.chdir(git('rev-parse', '--show-toplevel'))
+  const pending = resolve(git('rev-parse', '--git-path', 'zbug-pending.json'))
+  check(
+    mode === 'retry' || !existsSync(pending),
+    '有未完成回写，请先重试或核对 ' + pending,
+  )
+  const auth = await login()
+  check(auth, '未登录')
+  const { client, me } = auth
   async function finish(job) {
     check(
       job.me === me &&
@@ -271,7 +203,6 @@ async function main() {
       })
     await client.resolve(job)
     unlinkSync(pending)
-    log('#' + job.id, '已解决，已指派给', clean(me), job.sha)
   }
   if (mode === 'retry') {
     check(existsSync(pending), '没有待回写记录')
@@ -283,56 +214,23 @@ async function main() {
       )
     return finish(job)
   }
+  const id = mode
   const catalog = await client.catalog()
-  const { projects, products } = catalog
-  let id = mode
-  if (!mode || mode === 'list') {
-    const rows = await client.list(products.keys(), projects.keys())
-    for (const b of rows)
-      log(
-        '#' + b.id,
-        scopeName(b, catalog),
-        clean(b.status),
-        'P' + clean(b.pri),
-        clean(account(b.assignedTo)) || '-',
-        clean(b.title),
-      )
-    log(
-      projects.size +
-        ' 个项目，' +
-        products.size +
-        ' 个产品，共 ' +
-        rows.length +
-        ' 单',
-    )
-    if (!edit || !rows.length) return
-    id = (await ask('输入要修复的 Bug ID，回车退出')).replace(/^#/, '')
-    if (!id) return
-    check(
-      rows.some((b) => String(b.id) === id),
-      '不在列表中',
-    )
-  }
   const b = await client.detail(id, catalog)
   const scope = ownership(b)
-  log(scopeName(b, catalog), '#' + id, clean(b.title), '\n', clean(b.steps))
   check(b.status === 'active', '仅修复激活中的 Bug')
   const branch = git('symbolic-ref', '--short', 'HEAD')
-  log('当前分支', branch, '。将向 Codex 提供该单标题、复现步骤和环境信息。')
-  let context
-  if (process.send) {
-    check(
-      me === process.env.ZENTAO_ME &&
-        snapshot(b) === process.env.ZENTAO_STAMP &&
-        branch === process.env.ZENTAO_BRANCH,
-      '账号、单据或分支已经变化，请刷新',
-    )
-    context = await new Promise((resolve) => {
-      process.once('message', resolve)
-      process.send({ requestContext: true })
-    })
-    if (context === null) return
-  } else if ((await ask('开始修复？[y/N]')) !== 'y') return
+  check(
+    me === process.env.ZENTAO_ME &&
+      snapshot(b) === process.env.ZENTAO_STAMP &&
+      branch === process.env.ZENTAO_BRANCH,
+    '账号、单据或分支已经变化，请刷新',
+  )
+  let context = await new Promise((done) => {
+    process.once('message', done)
+    process.send({ requestContext: true })
+  })
+  if (context === null) return
   let inputBug = b
   if (!context?.commitOnly) {
     const { steps, images } = await client.materials(b)
@@ -352,7 +250,6 @@ async function main() {
       files: [...images.filter(Boolean), ...(context?.files || [])],
     }
   }
-
   context.targets ??= [
     { id: 'current', name: '当前仓库', branch, path: process.cwd() },
   ]
@@ -362,23 +259,9 @@ async function main() {
     bug: b,
     stamp,
     notify(message) {
-      if (process.send) return process.send(message)
-      if (message.diff) log(message.diff)
-      if (message.sha) log('本地提交', message.sha)
-      if (message.outcome)
-        throw Error(
-          ({ needs_info: '待补充', needs_verification: '待验证' }[
-            message.outcome
-          ] || '修复失败') + '，保留改动，不提交或回写',
-        )
+      process.send?.(message)
     },
     async review() {
-      if (!process.send)
-        return (
-          (await ask(
-            '确认测试结果和全部改动（含上列新文件），本地提交并标为已解决、指给自己？[y/N]',
-          )) === 'y'
-        )
       process.send({ phase: 'review' })
       return (
         (await new Promise((done) => process.once('message', done))) ===
@@ -407,14 +290,36 @@ async function main() {
   try {
     await finish(job)
   } catch (e) {
-    throw Error(e.message + '。提交已保留，核对后执行 zbug retry')
+    throw Error(e.message + '。提交已保留，核对后重试回写')
   }
 }
+
+async function main() {
+  const args = process.argv.slice(2)
+  if (args[0] === '--worker') {
+    await runWorker(args[1] || '')
+    return
+  }
+
+  const demo = args.includes('--demo')
+  const readOnly = args.includes('--readonly')
+  const forceLogin = args.includes('--login')
+  const { serve } = await import('./web.js')
+  const auth = demo || forceLogin ? null : await login().catch(() => null)
+  const { server } = serve(auth, readOnly, demo ? undefined : login)
+
+  const shutdown = () => {
+    server.close(() => process.exit(0))
+    setTimeout(() => process.exit(0), 2000).unref()
+  }
+  process.on('SIGINT', shutdown)
+  process.on('SIGTERM', shutdown)
+  process.stdin.resume()
+  process.stdin.on('end', shutdown)
+}
+
 main().catch((e) => {
-  if (e.name === 'ExitPromptError') e = new Error('取消')
   process.send?.({ error: e.message })
   console.error(e.message)
-  if (/401|403/.test(e.message))
-    console.error('可用 zbug login 更新登录，或检查 ZENTAO_TOKEN')
   process.exitCode = 1
 })

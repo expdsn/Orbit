@@ -1,6 +1,5 @@
 import Fastify from 'fastify'
 import { z } from 'zod'
-import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -17,7 +16,7 @@ const files = new Map([
   ['/style.css', ['style.css', 'text/css']],
   ['/signed-out', ['signed-out.html', 'text/html']],
 ])
-export function serve(auth, open = true, readOnly = false, authenticate) {
+export function serve(auth, readOnly = false, authenticate) {
   let origin,
     key = randomUUID(),
     current = authenticate && !auth ? null : session(auth, readOnly),
@@ -144,16 +143,7 @@ export function serve(auth, open = true, readOnly = false, authenticate) {
     if (err) throw err
     origin = 'http://127.0.0.1:' + server.address().port
     const url = origin + '/#' + key
-    console.log('ZBug Web · 请保持终端运行，Ctrl+C 停止\n' + url)
-    if (open)
-      execFile(
-        'rundll32.exe',
-        ['url.dll,FileProtocolHandler', url],
-        { windowsHide: true },
-        (e) => {
-          if (e) console.log('请手动打开上方链接')
-        },
-      )
+    process.stdout.write(JSON.stringify({ type: 'ready', url }) + '\n')
   })
   return { server, key }
 }

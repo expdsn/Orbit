@@ -5,7 +5,7 @@ import { once } from 'node:events'
 import { serve } from './web.js'
 
 test('网页访问限制、严重等级与任务互斥', async (t) => {
-  const { server, key } = serve(null, false)
+  const { server, key } = serve(null)
   t.after(() => server.close())
   await once(server, 'listening')
   const origin = 'http://127.0.0.1:' + server.address().port
@@ -74,7 +74,7 @@ test('只读退出同步失效，旧链接和正在返回的列表均不能继�
     },
   }
   async function open() {
-    const { server, key } = serve(auth, false, true)
+    const { server, key } = serve(auth, true)
     t.after(() => server.close())
     await once(server, 'listening')
     const origin = 'http://127.0.0.1:' + server.address().port
@@ -128,7 +128,7 @@ test('详情重新激活后同步更新已解决缓存', async (t) => {
     ],
     detail: async () => b,
   }
-  const { server, key } = serve({ client, me: 'me' }, false, true)
+  const { server, key } = serve({ client, me: 'me' }, true)
   t.after(() => server.close())
   await once(server, 'listening')
   const origin = 'http://127.0.0.1:' + server.address().port

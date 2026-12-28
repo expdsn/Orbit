@@ -1,5 +1,5 @@
 <el-container direction="vertical">
-<header><div class="wrap bar"><strong class="brand"><img src="/icon.svg" width="32" alt="">ZBug</strong>
+<header><div class="wrap bar"><strong class="brand"><img src="/icon.svg" width="32" alt="">Orbit</strong>
 <el-menu mode="horizontal" :ellipsis="false" :default-active="tab" @select="tab=$event">
 <el-menu-item index="bugs">Bug 管理</el-menu-item>
 <el-menu-item index="jobs" v-if="!data.readOnly">修复任务 <el-badge v-if="active.length" :value="active.length" type="primary"/></el-menu-item>
@@ -9,7 +9,7 @@
 <el-button circle aria-label="账号菜单"><el-avatar :size="34">{{(data.displayName||data.me||'我')[0]}}</el-avatar></el-button>
 <template #dropdown><el-dropdown-menu><el-dropdown-item disabled>{{data.displayName}} · {{data.me}}</el-dropdown-item><el-dropdown-item icon="SwitchButton" divided command="logout">退出登录</el-dropdown-item></el-dropdown-menu></template>
 </el-dropdown></div></header>
-<main class="wrap"><div class="bar heading"><div><h1>{{tab==='jobs'?'修复任务':data.me?'欢迎回来，'+(data.displayName||data.me):'欢迎回来'}}</h1><small v-if="tab==='bugs'">以下统计仅包含当前指派给你的未关闭 Bug。</small></div>
+<main class="wrap"><div class="bar heading"><div><h1>{{tab==='jobs'?'修复任务':greeting}}</h1><small v-if="tab==='bugs'">以下统计仅包含当前指派给你的未关闭 Bug。</small></div>
 <el-tag v-if="data.demo||data.readOnly&&data.me">{{data.demo?'演示模式':'只读模式'}}</el-tag>
 <small class="push">{{loading?'正在同步 · 已加载 '+data.bugs.length+' 条':data.synced?data.projects.length+' 个项目 · '+data.products.length+' 个产品 · 同步于 '+new Date(data.synced).toLocaleTimeString('zh-CN',{hour12:false}):''}}</small>
 <el-button icon="Refresh" :loading="loading" @click="refresh()">刷新</el-button></div>

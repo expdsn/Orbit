@@ -39,6 +39,7 @@ import {
 } from 'element-plus'
 import { provideGlobalConfig } from 'element-plus/es/components/config-provider/index.mjs'
 import {
+  useNow,
   useMediaQuery,
   useTimeoutPoll,
   useIntervalFn,
@@ -310,7 +311,20 @@ function search() {
   }
 }
 const compact = useMediaQuery('(max-width: 760px)')
+const now = useNow({ interval: 10000 })
+const greeting = computed(() => {
+  const hour = now.value.getHours()
+  const salutation = hour < 5 ? '凌晨好'
+    : hour < 9 ? '早上好'
+    : hour < 12 ? '上午好'
+    : hour < 14 ? '中午好'
+    : hour < 18 ? '下午好'
+    : '晚上好'
+  const name = data.displayName || data.me
+  return name ? salutation + '，' + name : salutation
+})
 const store = {
+  greeting,
   compact,
   data,
   f,

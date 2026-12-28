@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { busy, retryable, scopeKey, limits } from './shared.js'
 import pLimit from 'p-limit'
 import { history } from './history.js'
+import { getDataDir } from './platform.js'
 import { fork } from 'node:child_process'
 import {
   repositories,
@@ -68,7 +69,7 @@ export function session(auth, readOnly) {
     me = auth?.me ?? '张扬'
   const projects = readOnly ? null : repositories({ demo })
   const store =
-    auth?.current && !readOnly ? history(process.env.LOCALAPPDATA, me) : null
+    auth?.current && !readOnly ? history(getDataDir(), me) : null
   const tasks = store?.records || []
   const writing = new Set()
   const queue = []
@@ -374,7 +375,7 @@ export function session(auth, readOnly) {
       finishTask()
     }
     try {
-      worker = fork(join(folder, 'cli.js'), [prior?.sha ? 'retry' : id], {
+      worker = fork(join(folder, 'server.js'), ['--worker', prior?.sha ? 'retry' : id], {
         cwd: target.path,
         serialization: 'advanced',
         env: {

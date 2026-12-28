@@ -5,7 +5,7 @@ import { serve } from './web.js'
 import { api } from './api.js'
 test('指派、过期拒绝、手动解决与只读限制', async (t) => {
   for (const readonly of [true, false]) {
-    const { server, key } = serve(null, false, readonly)
+    const { server, key } = serve(null, readonly)
     t.after(() => server.close())
     await once(server, 'listening')
     const origin = 'http://127.0.0.1:' + server.address().port
