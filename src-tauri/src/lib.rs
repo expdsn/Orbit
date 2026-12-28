@@ -5,6 +5,11 @@ use tauri_plugin_shell::ShellExt;
 
 struct SidecarState(Mutex<Option<CommandChild>>);
 
+fn clean_path(p: &std::path::Path) -> String {
+    let s = p.to_string_lossy();
+    s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
+}
+
 fn show_error(handle: &tauri::AppHandle, msg: &str) {
     if let Some(window) = handle.get_webview_window("main") {
         if let Ok(encoded) = serde_json::to_string(msg) {
@@ -40,11 +45,14 @@ pub fn run() {
                 })
                 .ok_or("找不到内置服务文件 resources/server.mjs")?;
 
+            let script_arg = clean_path(&server_script);
+            let data_dir_arg = clean_path(&data_dir);
+
             let sidecar = app
                 .shell()
                 .sidecar("orbit-node")?
-                .args([server_script.to_string_lossy().as_ref()])
-                .env("ZBUG_DATA_DIR", data_dir.to_string_lossy().as_ref());
+                .args([script_arg.as_str()])
+                .env("ZBUG_DATA_DIR", data_dir_arg.as_str());
 
             let (mut rx, child) = sidecar.spawn()?;
             *app.state::<SidecarState>().0.lock().unwrap() = Some(child);
