@@ -1,6 +1,10 @@
 import atomic from 'write-file-atomic'
-export const saveJSON = (path, data) =>
+import { mkdirSync } from 'node:fs'
+import { dirname } from 'node:path'
+export const saveJSON = (path, data) => {
+  mkdirSync(dirname(path), { recursive: true })
   atomic.sync(path, JSON.stringify(data, null, 2))
+}
 export function imageType(buffer) {
   const hex = buffer.toString('hex', 0, 8)
   if (hex === '89504e470d0a1a0a') return 'png'

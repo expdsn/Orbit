@@ -25,7 +25,7 @@ test('normalizeOrigin 与 loadOrigin/saveOrigin 正确规范化并持久化禅�
   const prevDir = process.env.ZBUG_DATA_DIR
   const prevOrigin = process.env.ZENTAO_ORIGIN
   try {
-    process.env.ZBUG_DATA_DIR = dir
+    process.env.ZBUG_DATA_DIR = join(dir, 'nested', 'data')
     delete process.env.ZENTAO_ORIGIN
     assert.equal(saveOrigin('https://pm.demo.local:9443/path'), 'https://pm.demo.local:9443')
     assert.equal(loadOrigin(), 'https://pm.demo.local:9443')

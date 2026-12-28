@@ -1,5 +1,5 @@
 import { build } from 'esbuild'
-import { copyFileSync, mkdirSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 
 function targetTriple() {
@@ -18,18 +18,37 @@ function targetTriple() {
   return triple
 }
 
+const resDir = join('src-tauri', 'resources')
+rmSync(resDir, { recursive: true, force: true })
+mkdirSync(join(resDir, 'dist'), { recursive: true })
+
 await build({
   entryPoints: ['server.js'],
   bundle: true,
   platform: 'node',
   format: 'esm',
   target: 'node22',
-  outfile: 'dist/server.mjs',
+  outfile: join(resDir, 'server.mjs'),
   external: ['@napi-rs/keyring'],
   banner: {
     js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);",
   },
 })
+
+// Copy frontend assets and static HTML/CSS/SVG into resources root so server.mjs finds them directly.
+for (const file of ['app.js', 'app.css', 'login.js', 'login.css']) {
+  const src = join('dist', file)
+  if (existsSync(src)) copyFileSync(src, join(resDir, 'dist', file))
+}
+for (const file of ['index.html', 'login.html', 'signed-out.html', 'style.css', 'icon.svg']) {
+  if (existsSync(file)) copyFileSync(file, join(resDir, file))
+}
+
+// Bundle @napi-rs/keyring and its platform native bindings.
+const napiSrc = join('node_modules', '@napi-rs')
+if (existsSync(napiSrc)) {
+  cpSync(napiSrc, join(resDir, 'node_modules', '@napi-rs'), { recursive: true })
+}
 
 const triple = targetTriple()
 const ext = process.platform === 'win32' ? '.exe' : ''

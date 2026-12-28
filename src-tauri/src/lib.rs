@@ -5,6 +5,14 @@ use tauri_plugin_shell::ShellExt;
 
 struct SidecarState(Mutex<Option<CommandChild>>);
 
+fn show_error(handle: &tauri::AppHandle, msg: &str) {
+    if let Some(window) = handle.get_webview_window("main") {
+        if let Ok(encoded) = serde_json::to_string(msg) {
+            let _ = window.eval(&format!("window.__showStartupError?.({encoded})"));
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
@@ -21,8 +29,16 @@ pub fn run() {
 
             let server_script = app
                 .path()
-                .resolve("dist/server.mjs", tauri::path::BaseDirectory::Resource)
-                .or_else(|_| std::env::current_dir().map(|d| d.join("dist/server.mjs")))?;
+                .resolve("resources/server.mjs", tauri::path::BaseDirectory::Resource)
+                .ok()
+                .filter(|p| p.exists())
+                .or_else(|| {
+                    std::env::current_dir()
+                        .ok()
+                        .map(|d| d.join("src-tauri/resources/server.mjs"))
+                        .filter(|p| p.exists())
+                })
+                .ok_or("找不到内置服务文件 resources/server.mjs")?;
 
             let sidecar = app
                 .shell()
@@ -34,22 +50,50 @@ pub fn run() {
             *app.state::<SidecarState>().0.lock().unwrap() = Some(child);
 
             tauri::async_runtime::spawn(async move {
+                let mut ready = false;
                 while let Some(event) = rx.recv().await {
-                    if let CommandEvent::Stdout(line) = event {
-                        if let Ok(text) = String::from_utf8(line) {
-                            if let Ok(msg) = serde_json::from_str::<serde_json::Value>(text.trim())
-                            {
-                                if msg.get("type").and_then(|v| v.as_str()) == Some("ready") {
-                                    if let Some(url) = msg.get("url").and_then(|v| v.as_str()) {
-                                        if let Some(window) = handle.get_webview_window("main") {
-                                            if let Ok(parsed) = url.parse() {
-                                                let _ = window.navigate(parsed);
+                    match event {
+                        CommandEvent::Stdout(line) => {
+                            if let Ok(text) = String::from_utf8(line) {
+                                if let Ok(msg) =
+                                    serde_json::from_str::<serde_json::Value>(text.trim())
+                                {
+                                    if msg.get("type").and_then(|v| v.as_str()) == Some("ready") {
+                                        if let Some(url) =
+                                            msg.get("url").and_then(|v| v.as_str())
+                                        {
+                                            ready = true;
+                                            if let Some(window) =
+                                                handle.get_webview_window("main")
+                                            {
+                                                if let Ok(parsed) = url.parse() {
+                                                    let _ = window.navigate(parsed);
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
                         }
+                        CommandEvent::Stderr(line) => {
+                            if !ready {
+                                if let Ok(text) = String::from_utf8(line) {
+                                    let trimmed = text.trim();
+                                    if !trimmed.is_empty() {
+                                        show_error(&handle, trimmed);
+                                    }
+                                }
+                            }
+                        }
+                        CommandEvent::Terminated(payload) => {
+                            if !ready {
+                                show_error(
+                                    &handle,
+                                    &format!("后台服务意外退出 (code: {:?})", payload.code),
+                                );
+                            }
+                        }
+                        _ => {}
                     }
                 }
             });

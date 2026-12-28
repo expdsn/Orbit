@@ -380,3 +380,15 @@ figure .el-image {
 .compact .path {
   margin: 8px 0;
 }
+
+.idCell {
+  flex-wrap: nowrap;
+}
+.checkSlot {
+  display: inline-block;
+  width: 14px;
+  flex-shrink: 0;
+}
+.idCell .el-link {
+  font-variant-numeric: tabular-nums;
+}

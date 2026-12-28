@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Orbit",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "identifier": "com.orbit.zbug",
   "build": {
     "beforeDevCommand": "npm run build && npm run build:sidecar",
     "beforeBuildCommand": "npm run build && npm run build:sidecar",
-    "frontendDist": "../dist"
+    "frontendDist": "loading"
   },
   "app": {
     "windows": [
@@ -35,13 +35,6 @@
       "icons/icon.ico"
     ],
     "externalBin": ["binaries/orbit-node"],
-    "resources": [
-      "../dist/*",
-      "../index.html",
-      "../login.html",
-      "../signed-out.html",
-      "../style.css",
-      "../icon.svg"
-    ]
+    "resources": ["resources/**/*"]
   }
 }

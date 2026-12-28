@@ -4,6 +4,7 @@ import pLimit from 'p-limit'
 import { history } from './history.js'
 import { getDataDir } from './platform.js'
 import { fork } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import {
   repositories,
   repositoryEnv,
@@ -376,7 +377,10 @@ export function session(auth, readOnly) {
       finishTask()
     }
     try {
-      worker = fork(join(folder, 'server.js'), ['--worker', prior?.sha ? 'retry' : id], {
+      const workerEntry = existsSync(join(folder, 'server.mjs'))
+        ? join(folder, 'server.mjs')
+        : join(folder, 'server.js')
+      worker = fork(workerEntry, ['--worker', prior?.sha ? 'retry' : id], {
         cwd: target.path,
         serialization: 'advanced',
         env: {
