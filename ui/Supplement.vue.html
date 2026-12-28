@@ -1,0 +1,22 @@
+<section
+  v-if="dialogs.panel"
+  class="supplement"
+  @paste="dialogs.addFiles"
+  @dragover.prevent
+  @drop.prevent="dialogs.addFiles"
+>
+<el-form label-position="top">
+<el-form-item label="补充信息" :required="dialogs.panel.task?.phase==='needs_info'">
+<el-input type="textarea" :rows="3" resize="vertical" :maxlength="limits.note" show-word-limit v-model="dialogs.panel.note" placeholder="补充复现条件、预期效果或相关链接，也可以在此粘贴截图"/>
+</el-form-item>
+<div class="bar">
+<el-upload multiple :auto-upload="false" :show-file-list="false" accept="image/png,image/jpeg,image/webp" :on-change="dialogs.upload">
+<el-button type="primary" plain icon="Picture">添加图片</el-button>
+</el-upload>
+<project-select v-if="dialogs.panel.kind==='detail'"/></div>
+<el-space wrap v-if="dialogs.panel.files.length">
+<div class="thumb" v-for="(file,i) in dialogs.panel.files" :key="file.uid||i">
+<el-image v-if="file.url" :src="file.url" fit="cover" :preview-src-list="[file.url]" preview-teleported/>
+<el-button link type="danger" size="small" @click="dialogs.panel.files.splice(i,1)">移除</el-button></div>
+</el-space>
+</el-form></section>

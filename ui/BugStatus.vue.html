@@ -1,0 +1,4 @@
+<el-tag
+  :type="tone(row.status)"
+  :title="row.activatedCount ? '累计激活 ' + row.activatedCount + ' 次' : ''"
+>{{row.status==='active'&&row.activatedCount>0?'重新激活':labels[row.status]||'未知'}}</el-tag>

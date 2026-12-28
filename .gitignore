@@ -1,0 +1,16 @@
+node_modules/
+dist/
+output/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+.npmrc
+*.pem
+*.key
+*.pfx
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,12 @@
+<el-select
+  multiple
+  filterable
+  collapse-tags
+  collapse-tags-tooltip
+  aria-label="选择项目（可多选）"
+  placeholder="选择项目（可多选）"
+  v-model="projects.ids"
+  @change="projects.inspect"
+>
+<el-option v-for="r in projects.items" :key="r.id" :value="r.id" :label="r.name"/>
+</el-select>

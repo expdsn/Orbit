@@ -1,0 +1,35 @@
+<el-dialog
+  title="项目配置"
+  v-model="projects.open"
+  width="680px"
+  :close-on-click-modal="false"
+  destroy-on-close
+>
+<p>{{data.demo?'演示配置仅在本次服务有效。':'目录保存在本机，修复时优先选择上次使用的项目。'}}</p>
+<el-form label-position="top" @submit.prevent="projects.change('addRepo')">
+<el-form-item label="Git 仓库目录"><el-input v-model="projects.path" placeholder="粘贴本地路径，或选择目录" clearable><template #append><el-button icon="FolderOpened" @click="projects.browse">选择目录</el-button></template></el-input></el-form-item>
+<div class="bar"><el-input v-model="projects.name" maxlength="64" placeholder="项目别名（选填）"/><el-button native-type="submit" icon="Plus" type="primary" :disabled="!projects.path.trim()" :loading="projects.saving">添加项目</el-button></div>
+</el-form>
+<el-divider content-position="left">已添加的项目</el-divider>
+<el-table :data="projects.items" empty-text="还没有添加代码项目" :show-header="false" max-height="340">
+<el-table-column min-width="150"><template #default="{row}"><b>{{row.name}}</b> <el-tag size="small" v-if="row.temporary||row.id===projects.preferred">{{row.temporary?'启动目录':'默认'}}</el-tag><div class="path">{{row.path}}</div></template></el-table-column>
+<el-table-column width="202" align="right"><template #default="{row}"><el-button v-if="row.temporary" link type="primary" @click="projects.change('addRepo',row)">保存项目</el-button>
+<template v-else><el-button v-if="row.id!==projects.preferred" link type="primary" @click="projects.change('defaultRepo',row)">设为默认</el-button>
+<el-button link type="primary" @click="projects.change('renameRepo',row)">改名</el-button>
+<el-button link type="danger" @click="projects.change('removeRepo',row)">移除</el-button></template></template></el-table-column></el-table>
+<template #footer><el-button type="primary" @click="projects.open=false">完成</el-button></template>
+</el-dialog>
+<el-dialog
+  title="选择项目目录"
+  v-model="projects.browser"
+  width="620px"
+  destroy-on-close
+>
+<el-space wrap><el-button v-for="place in projects.places" :key="place.name" size="small" :title="place.path" @click="projects.load(place.path)">{{place.name}}</el-button></el-space>
+<div class="bar address"><el-button icon="ArrowUp" aria-label="上级目录" :disabled="!projects.folder||projects.folder.parent===projects.folder.path" @click="projects.load(projects.folder.parent)"/>
+<el-input v-model="projects.address" @input="projects.editPath" @keyup.enter="projects.load(projects.address)"/><el-button @click="projects.load(projects.address)">进入</el-button></div>
+<el-alert v-if="projects.folderError" type="error" :closable="false" :title="projects.folderError"/>
+<el-table v-else :key="projects.folder?.path" :data="projects.folder?.dirs||[]" :show-header="false" :empty-text="projects.reading?'正在读取目录…':'此目录没有子文件夹'" height="275" @row-click="row=>projects.load(row.path)">
+<el-table-column><template #default="{row}"><el-button link icon="Folder" :title="row.path">{{row.name}}</el-button></template></el-table-column></el-table>
+<p>{{projects.folder?.git?'当前目录是 Git 仓库根目录。':'进入文件夹后可选择此目录，自动识别 Git 根目录。'}}</p>
+<template #footer><el-button @click="projects.browser=false">取消</el-button><el-button type="primary" :disabled="!projects.folder" @click="projects.useFolder">选择此目录</el-button></template></el-dialog>

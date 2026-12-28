@@ -1,0 +1,22 @@
+<template
+  v-if="
+    !data.readOnly &&
+    ['active', 'resolved'].includes(row.status) &&
+    !active.some((t) => t.id === row.id)
+  "
+>
+  <el-button link type="primary" @click="dialogs.manage(row.id, 'assign')"
+    >指派</el-button
+  >
+  <el-button
+    v-if="row.status === 'active'"
+    link
+    type="primary"
+    @click="dialogs.manage(row.id, 'resolve')"
+    >解决</el-button
+  >
+</template>
+<template v-if="list"><el-button v-if="taskFor(row)" link type="primary" @click="dialogs.showTask(taskFor(row).uid)">{{labels[taskFor(row).phase]}}</el-button>
+<el-button v-else-if="selectable(row)" size="small" plain type="primary" icon="Tools" @click="dialogs.detail(row.id)">修复</el-button>
+<el-button v-else link type="primary" @click="dialogs.detail(row.id)">详情</el-button>
+</template>

@@ -1,0 +1,9 @@
+<el-link
+  type="primary"
+  :href="
+    data.demo ? undefined : origin + '/index.php?m=bug&f=view&bugID=' + ticketId
+  "
+  target="_blank"
+  rel="noopener noreferrer"
+  :title="data.demo ? '演示工单' : '在禅道打开原单'"
+>#{{ticketId}}</el-link>

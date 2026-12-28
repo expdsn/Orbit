@@ -1,0 +1,25 @@
+<el-empty v-if="!groups.length" description="暂无修复记录" />
+<el-alert
+  v-if="waiting[0]?.paused"
+  title="上一单有未处理的改动或提交，请核对工作区后继续。"
+  type="warning"
+  :closable="false"
+><el-button @click="dialogs.queue('resumeQueue')">继续队列</el-button></el-alert>
+<el-card
+  v-for="[name, items] in groups"
+  :key="name"
+  shadow="never"
+  class="history"
+>
+<template #header>{{name}} · {{items.length}}</template>
+<el-table :data="items" row-key="uid">
+<el-table-column label="编号" width="90"><template #default="{row}"><ticket-link :ticket-id="row.id"/></template></el-table-column>
+<el-table-column label="修复任务" min-width="200"><template #default="{row}"><el-link class="titleLink" underline="never" @click="dialogs.showTask(row.uid)">{{row.title||bug(row.id)?.title||'查看任务'}}</el-link></template></el-table-column>
+<el-table-column label="项目 / 分支" min-width="155"><template #default="{row}"><div v-for="r in row.targets||[{name:row.repoName,path:row.repo,branch:row.branch}]" :key="r.path" :title="r.path">{{r.name}} · {{r.branch}}</div></template></el-table-column>
+<el-table-column label="状态" width="150"><template #default="{row}"><el-tag :type="tone(row.phase)">{{row.position?'第 '+row.position+' 位':labels[row.phase]}}</el-tag>
+<el-tag v-if="row.phase==='done'&&bug(row.id)?.status==='active'">已重新激活</el-tag></template></el-table-column>
+<el-table-column label="时间" width="180"><template #default="{row}">{{new Date(row.time).toLocaleString()}}</template></el-table-column>
+<el-table-column label="操作" width="112" :fixed="compact?false:'right'"><template #default="{row}">
+<el-button v-if="row.position" type="danger" plain size="small" @click="dialogs.queue('dequeue',row.uid)">移出队列</el-button>
+<el-button v-else type="primary" plain size="small" @click="dialogs.showTask(row.uid)">查看任务</el-button>
+</template></el-table-column></el-table></el-card>

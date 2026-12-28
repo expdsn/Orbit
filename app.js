@@ -1,0 +1,451 @@
+import { createApp, reactive, computed, watch, ref, inject } from 'vue'
+import {
+  ElMessage,
+  ElMessageBox,
+  ElAlert,
+  ElAvatar,
+  ElBadge,
+  ElButton,
+  ElCard,
+  ElCheckbox,
+  ElCol,
+  ElContainer,
+  ElDialog,
+  ElDivider,
+  ElDropdown,
+  ElDropdownItem,
+  ElDropdownMenu,
+  ElEmpty,
+  ElForm,
+  ElFormItem,
+  ElIcon,
+  ElImage,
+  ElInput,
+  ElLink,
+  ElMenu,
+  ElMenuItem,
+  ElOption,
+  ElPagination,
+  ElRow,
+  ElScrollbar,
+  ElSelect,
+  ElSkeleton,
+  ElSpace,
+  ElStatistic,
+  ElTable,
+  ElTableColumn,
+  ElTag,
+  ElUpload,
+} from 'element-plus'
+import { provideGlobalConfig } from 'element-plus/es/components/config-provider/index.mjs'
+import {
+  useMediaQuery,
+  useTimeoutPoll,
+  useIntervalFn,
+  useEventListener,
+} from '@vueuse/core'
+import zhCN from 'element-plus/es/locale/lang/zh-cn.mjs'
+import {
+  Search,
+  Refresh,
+  FolderOpened,
+  Collection,
+  Clock,
+  Warning,
+  SuccessFilled,
+  Tools,
+  Picture,
+  Folder,
+  ArrowUp,
+  Plus,
+  SwitchButton,
+} from '@element-plus/icons-vue'
+import { api, labels, exitPage } from './ui/client.js'
+import { busy, retryable, origin, limits } from './shared.js'
+import { useProjects } from './repo-ui.js'
+import { useDialogs } from './ui/dialogs.js'
+import { render } from './ui/Board.vue.html'
+import { render as BugTable } from './ui/BugTable.vue.html'
+import { render as RepairHistory } from './ui/RepairHistory.vue.html'
+import { render as WorkDialog } from './ui/WorkDialog.vue.html'
+import { render as ProjectSettings } from './ui/ProjectSettings.vue.html'
+import { render as Supplement } from './ui/Supplement.vue.html'
+import { render as ProjectSelect } from './ui/ProjectSelect.vue.html'
+import { render as TicketLink } from './ui/TicketLink.vue.html'
+import { render as BugActions } from './ui/BugActions.vue.html'
+import { render as BugStatus } from './ui/BugStatus.vue.html'
+
+const empty = () => ({
+  query: '',
+  projects: [],
+  product: '',
+  severity: '',
+  status: '',
+  mine: false,
+  metric: 0,
+  sort: 0,
+})
+const f = reactive(empty())
+const data = reactive({ bugs: [], projects: [], products: [], readOnly: true })
+const tasks = ref([]),
+  selected = reactive(new Set()),
+  page = ref(1),
+  tab = ref('bugs'),
+  loading = ref(false),
+  notice = ref('')
+const bugs = computed(() => new Map(data.bugs.map((b) => [b.id, b])))
+const bug = (id) => bugs.value.get(id)
+function merge(row) {
+  const old = bug(row.id)
+  if (old) Object.assign(old, row)
+  else data.bugs.unshift(row)
+  return row
+}
+const latest = computed(
+  () => new Map([...tasks.value].reverse().map((t) => [t.id, t])),
+)
+function taskFor(b) {
+  const t = latest.value.get(b.id)
+  return t && (busy(t) || (retryable(t) && (b.status === 'active' || t.sha)))
+    ? t
+    : null
+}
+const selectable = (b) => !data.readOnly && b.status === 'active' && !taskFor(b)
+const active = computed(() => tasks.value.filter(busy))
+const waiting = computed(() =>
+  tasks.value
+    .filter((t) => t.phase === 'queued')
+    .sort((a, b) => a.position - b.position),
+)
+const groups = computed(() =>
+  [
+    ['当前任务', active.value.filter((t) => t.phase !== 'queued')],
+    ['等待修复', waiting.value],
+    ['修复历史', tasks.value.filter((t) => !busy(t))],
+  ].filter((g) => g[1].length),
+)
+const tone = (k) =>
+  ['failed', 'partial'].includes(k)
+    ? 'danger'
+    : ['review', 'needs_info', 'needs_verification'].includes(k)
+      ? 'warning'
+      : ['done', 'resolved', 'committed'].includes(k)
+        ? 'success'
+        : ['removed', 'canceled', 'interrupted'].includes(k)
+          ? 'info'
+          : 'primary'
+const levels = ['未分级', 'S1 致命', 'S2 严重', 'S3 一般', 'S4 轻微']
+const levelTypes = ['info', 'danger', 'warning', 'primary', 'info']
+const filters = [
+  () => true,
+  (b) => b.status === 'active',
+  (b) => b.status === 'active' && ['1', '2'].includes(b.severity),
+  (b) => b.status === 'resolved',
+]
+
+const metrics = computed(() => {
+  const mine = data.bugs.filter((b) => b.owner === data.me)
+  return ['指派给我', '激活中', '致命 / 严重（激活）', '已解决'].map(
+    (name, i) => ({
+      name,
+      value: mine.filter(filters[i]).length,
+      icon: ['Collection', 'Clock', 'Warning', 'SuccessFilled'][i],
+    }),
+  )
+})
+const filtered = computed(() => {
+  const q = f.query.trim().toLowerCase().replace(/^#/, '')
+  const list = data.bugs.filter(
+    (b) =>
+      filters[f.metric](b) &&
+      (!f.mine || b.owner === data.me) &&
+      (!f.projects.length || f.projects.includes(b.project)) &&
+      (!f.product || f.product === b.product) &&
+      (!f.severity || f.severity === b.severity) &&
+      (!f.status ||
+        (f.status === 'confirmed'
+          ? b.status === 'active' && b.confirmed
+          : f.status === b.status)) &&
+      (b.id.includes(q) || b.title.toLowerCase().includes(q)),
+  )
+  return f.sort
+    ? list.sort(
+        (a, b) =>
+          f.sort * ((Number(a.severity) || 9) - (Number(b.severity) || 9)),
+      )
+    : list
+})
+watch(f, () => (page.value = 1))
+const rows = computed(() =>
+  filtered.value.slice((page.value - 1) * 10, page.value * 10),
+)
+const eligible = computed(() => rows.value.filter(selectable))
+const picked = computed(
+  () => eligible.value.filter((b) => selected.has(b.id)).length,
+)
+function pick(id, on) {
+  if (on) selected.add(id)
+  else selected.delete(id)
+}
+const table = ref()
+function reset(metric = null) {
+  table.value?.clearSort()
+  Object.assign(f, empty(), { metric: metric ?? 0, mine: metric !== null })
+  page.value = 1
+}
+function apply(result) {
+  for (const b of result.bugs)
+    if (b.status === 'confirmed') {
+      b.status = 'active'
+      b.confirmed = true
+    }
+  Object.assign(data, result)
+}
+async function refresh(force = true) {
+  if (loading.value) return
+  loading.value = true
+  notice.value = ''
+  let finished = false
+  const progress = data.bugs.length
+    ? null
+    : useTimeoutPoll(async () => {
+        try {
+          const partial = await api('progress')
+          if (!finished && partial?.bugs.length) apply(partial)
+        } catch {
+          /* The list request reports sync failures. */
+        }
+      }, 1000)
+  try {
+    apply(await api('list', { force }))
+    for (const id of selected)
+      if (!bug(id) || !selectable(bug(id))) selected.delete(id)
+  } catch (e) {
+    notice.value = e.message
+  } finally {
+    finished = true
+    progress?.pause()
+    loading.value = false
+  }
+}
+const projects = useProjects()
+const dialogs = useDialogs({
+  data,
+  selected,
+  bug,
+  merge,
+  taskFor,
+  active,
+  latest,
+  tab,
+  poll,
+  projects,
+})
+let request = 0
+async function poll(force = false) {
+  const seq = ++request
+  const next = await api('tasks')
+  if (seq !== request) return
+  const previous = latest.value
+  const changed = next
+    .filter(
+      (t) =>
+        previous.get(t.id)?.uid !== t.uid ||
+        previous.get(t.id)?.phase !== t.phase,
+    )
+    .filter((t) => !t.archived)
+  tasks.value = next
+  for (const id of selected)
+    if (bug(id) && !selectable(bug(id))) selected.delete(id)
+  const current = dialogs.panel
+  if (
+    current?.kind === 'task' &&
+    !current.pending &&
+    next.some(
+      (t) =>
+        t.uid === current.uid && (force || current.task?.phase !== t.phase),
+    )
+  )
+    await dialogs.showTask(current.uid)
+  for (const t of changed)
+    if (
+      t.phase === 'done' &&
+      previous.get(t.id)?.uid === t.uid &&
+      current?.uid !== t.uid
+    ) {
+      try {
+        merge((await api('detail', { id: t.id })).row)
+      } catch {}
+    }
+}
+async function logout() {
+  const note = data.demo
+    ? '仅退出本次演示。'
+    : data.fromEnv
+      ? '环境变量中的 Token 会保留。'
+      : '本机保存的当前账号凭据将被清除。'
+  await ElMessageBox.confirm(
+    note +
+      '未执行的队列将清空，未确认的修复不会提交。本地改动会保留，已确认的提交与回写仍会继续。',
+    '退出登录？',
+    {
+      type: 'warning',
+      confirmButtonText: '确认退出',
+      cancelButtonText: '取消',
+    },
+  )
+  const { loginKey } = await api('logout')
+  try {
+    localStorage.setItem('zbug.logout', String(Date.now()))
+  } finally {
+    exitPage(loginKey)
+  }
+}
+function search() {
+  const id = f.query.trim().replace(/^#/, '')
+  if (/^\d+$/.test(id)) {
+    reset()
+    f.query = id
+    dialogs.detail(id)
+  }
+}
+const compact = useMediaQuery('(max-width: 760px)')
+const store = {
+  compact,
+  data,
+  f,
+  tab,
+  loading,
+  notice,
+  metrics,
+  reset,
+  search,
+  refresh,
+  logout,
+  labels,
+  levels,
+  levelTypes,
+  tone,
+  active,
+  waiting,
+  groups,
+  rows,
+  eligible,
+  page,
+  filtered,
+  table,
+  picked,
+  selected,
+  pick,
+  bug,
+  taskFor,
+  selectable,
+  busy,
+  limits,
+  origin,
+  projects,
+  dialogs,
+}
+const app = createApp({
+  render,
+  setup() {
+    useEventListener(window, 'focus', syncIfStale)
+    useEventListener(document, 'visibilitychange', syncIfStale)
+    useIntervalFn(syncIfStale, 120000)
+    const { resume } = useTimeoutPoll(monitor, 1800, { immediate: false })
+    monitor().then(resume)
+    refresh(false)
+    return store
+  },
+})
+provideGlobalConfig({ locale: zhCN }, app, true)
+for (const [name, component] of Object.entries({
+  ElAlert,
+  ElAvatar,
+  ElBadge,
+  ElButton,
+  ElCard,
+  ElCheckbox,
+  ElCol,
+  ElContainer,
+  ElDialog,
+  ElDivider,
+  ElDropdown,
+  ElDropdownItem,
+  ElDropdownMenu,
+  ElEmpty,
+  ElForm,
+  ElFormItem,
+  ElIcon,
+  ElImage,
+  ElInput,
+  ElLink,
+  ElMenu,
+  ElMenuItem,
+  ElOption,
+  ElPagination,
+  ElRow,
+  ElScrollbar,
+  ElSelect,
+  ElSkeleton,
+  ElSpace,
+  ElStatistic,
+  ElTable,
+  ElTableColumn,
+  ElTag,
+  ElUpload,
+  Search,
+  Refresh,
+  FolderOpened,
+  Collection,
+  Clock,
+  Warning,
+  SuccessFilled,
+  Tools,
+  Picture,
+  Folder,
+  ArrowUp,
+  Plus,
+  SwitchButton,
+}))
+  app.component(name, component)
+app.provide('store', store)
+for (const [name, view] of Object.entries({
+  BugTable,
+  RepairHistory,
+  WorkDialog,
+  ProjectSettings,
+  Supplement,
+  ProjectSelect,
+  TicketLink,
+  BugActions,
+  BugStatus,
+})) {
+  app.component(name, {
+    render: view,
+    props: { row: Object, ticketId: [String, Number], list: Boolean },
+    setup: () => inject('store'),
+  })
+}
+app.config.errorHandler = (err) => {
+  if (!['cancel', 'close'].includes(err))
+    ElMessage.error(err.message || String(err))
+}
+app.mount('#app')
+function syncIfStale() {
+  if (
+    !document.hidden &&
+    !dialogs.panel &&
+    !projects.open &&
+    data.synced &&
+    Date.now() - data.synced > 60000
+  )
+    refresh()
+}
+async function monitor() {
+  try {
+    await poll()
+  } catch (e) {
+    notice.value = e.message
+  }
+}

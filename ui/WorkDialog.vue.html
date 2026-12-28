@@ -1,0 +1,262 @@
+<template v-for="p in dialogs.panel ? [dialogs.panel] : []" :key="p.kind">
+  <el-dialog
+    :model-value="true"
+    @close="dialogs.close"
+    :close-on-click-modal="false"
+    :close-on-press-escape="!p.pending"
+    :show-close="!p.pending"
+    width="690px"
+    destroy-on-close
+  >
+    <template #header>
+      <span v-if="p.kind === 'batch'"
+        >加入修复队列 · {{ p.ids.length }} 单</span
+      >
+      <template v-else
+        >{{
+          {
+            detail: '工单详情',
+            task: '修复任务',
+            resolve: '解决',
+            assign: '指派',
+          }[p.kind]
+        }}
+        <ticket-link v-if="p.id || p.task" :ticket-id="p.id || p.task.id" />
+        <small>{{ p.b?.name }}</small></template
+      >
+    </template>
+    <el-alert v-if="p.error" :title="p.error" type="error" show-icon :closable="false"/>
+    <el-skeleton
+      v-if="p.pending && !p.b && !p.task && p.kind !== 'batch'"
+      animated
+      :rows="4"
+    />
+    <template v-if="p.b">
+      <h2>{{ p.b.title }}</h2>
+      <div class="bar wrapline">
+        <el-tag :type="levelTypes[p.b.severity] || 'info'">{{
+          levels[p.b.severity] || levels[0]
+        }}</el-tag>
+        <bug-status :row="p.b" /><span
+          >P{{ p.b.pri }} · {{ p.b.person || '未指派' }}</span
+        >
+        <bug-actions v-if="p.kind === 'detail'" :row="p.b" /></div
+    ></template>
+    <template v-if="p.kind === 'batch'">
+      <el-scrollbar max-height="230px"
+        ><p v-for="id in p.ids" :key="id">
+          <ticket-link :ticket-id="id" /> {{ bug(id)?.title }}
+        </p></el-scrollbar
+      >
+      <h3>本批共用的代码项目</h3>
+      <project-select />
+      <p>
+        按勾选顺序逐单执行，每单单独确认提交。退出登录或重启后，未执行的任务需重新加入。
+      </p>
+    </template>
+    <template v-if="p.kind === 'detail' && p.result">
+      <h3>复现步骤</h3>
+      <pre>{{ p.result.steps || '暂无文字说明' }}</pre>
+      <figure v-for="(src, i) in p.result.images" :key="i">
+        <figcaption>
+          图 {{ i + 1
+          }}{{ src ? '' : ' · 图片读取失败或超出限制，请在禅道查看' }}
+        </figcaption>
+        <el-image
+          v-if="src"
+          :src="src"
+          :alt="'图' + (i + 1)"
+          :preview-src-list="p.result.images.filter(Boolean)"
+          :initial-index="p.result.images.slice(0, i).filter(Boolean).length"
+          preview-teleported
+        />
+      </figure>
+      <supplement v-if="dialogs.canFix" />
+      <p v-else>
+        {{
+          dialogs.existing
+            ? '此单已有修复任务，可进入任务查看进度。'
+            : data.readOnly
+              ? '当前为只读模式。'
+              : '仅可修复激活中的 Bug，同一时间只能处理一个任务。'
+        }}
+      </p>
+    </template>
+    <template
+      v-if="p.kind === 'batch' || (p.kind === 'detail' && dialogs.canFix)"
+    >
+      <el-alert
+        v-if="projects.issue"
+        type="error"
+        :title="projects.issue"
+        :closable="false"
+      />
+      <div class="path" v-if="projects.checking">正在读取当前分支…</div>
+      <div class="path" v-for="r in projects.targets" :key="r.id">
+        {{ r.name }} · {{ r.branch }} · {{ r.path }}
+      </div>
+      <p>
+        {{
+          data.demo
+            ? '演示模式不会修改仓库或禅道。'
+            : '正文、评论、工单图片和补充材料将发送给 Codex 用于本次修复。链接仅作文本参考。验证通过后由你确认提交。'
+        }}
+      </p>
+    </template>
+    <template v-if="p.options">
+      <el-form label-position="top">
+        <el-form-item label="指派给"
+          ><el-select
+            v-model="p.assignedTo"
+            filterable
+            placeholder="请选择人员"
+          >
+            <el-option
+              v-for="[key, name] in p.users"
+              :key="key"
+              :label="name === key ? key : name + ' · ' + key"
+              :value="key"
+            /> </el-select
+        ></el-form-item>
+        <el-form-item v-if="p.kind === 'resolve'" label="解决版本"
+          ><el-select v-model="p.build">
+            <el-option
+              v-for="[key, name] in p.options.builds"
+              :key="key"
+              :label="name"
+              :value="key" /></el-select
+        ></el-form-item>
+        <el-form-item label="备注（选填）"
+          ><el-input
+            type="textarea"
+            :rows="3"
+            v-model="p.comment"
+            maxlength="2000"
+            show-word-limit
+        /></el-form-item>
+      </el-form>
+      <el-alert
+        type="info"
+        :closable="false"
+        :title="
+          data.demo
+            ? '演示模式，不会修改禅道。'
+            : p.kind === 'resolve'
+              ? '确认后将在禅道标为已解决（已修复），并指派给所选人员。不会提交代码。'
+              : '确认后将更新禅道指派人，状态保持不变。'
+        "
+      />
+    </template>
+    <template v-if="p.task">
+      <h2>{{ p.task.title || bug(p.task.id)?.title }}</h2>
+      <el-tag :type="tone(p.task.phase)">{{ labels[p.task.phase] }}</el-tag>
+      <p
+        v-for="r in p.task.targets || [
+          { name: p.task.repoName, branch: p.task.branch, path: p.task.repo },
+        ]"
+        :key="r.path"
+      >
+        {{ r.name }} · {{ r.branch }}<br /><small>{{ r.path }}</small>
+      </p>
+      <small v-if="p.task.hasNote || p.task.imageCount"
+        >已附带 {{ p.task.hasNote ? '补充说明 ' : ''
+        }}{{ p.task.imageCount ? p.task.imageCount + ' 张图片' : '' }}</small
+      >
+      <p>{{ dialogs.taskHint }}</p>
+      <el-alert
+        type="info"
+        v-if="p.task.archived"
+        title="本机历史记录，仅供查看。未保存代码差异和图片。"
+        :closable="false"
+      />
+      <el-alert
+        v-if="p.task.error || p.task.historyError"
+        type="error"
+        :title="[p.task.error, p.task.historyError].filter(Boolean).join(' · ')"
+        :closable="false"
+      />
+      <pre v-if="p.task.commits">{{
+        p.task.commits.map((c) => c.name + ' · ' + c.sha).join('\n')
+      }}</pre>
+      <pre v-else-if="p.task.sha">{{ p.task.sha }}</pre>
+      <pre v-if="p.task.report">{{ p.task.report }}</pre>
+      <pre class="diff" v-if="p.task.diff">{{ p.task.diff }}</pre>
+      <supplement v-if="dialogs.retry && !p.task.sha" />
+    </template>
+    <template #footer>
+      <el-button
+        v-if="p.task?.phase !== 'review'"
+        @click="dialogs.close"
+        :disabled="p.pending"
+        >返回</el-button
+      >
+      <el-button
+        v-if="p.options"
+        type="primary"
+        :loading="p.pending"
+        :disabled="!p.assignedTo || (p.kind === 'resolve' && !p.build)"
+        @click="dialogs.submit('changeBug')"
+        >确认{{ p.kind === 'resolve' ? '解决' : '指派' }}</el-button
+      >
+      <el-button
+        v-if="p.kind === 'detail' && dialogs.existing"
+        type="primary"
+        @click="dialogs.showTask(dialogs.existing.uid)"
+        >查看修复任务</el-button
+      >
+      <el-button
+        v-if="p.kind === 'batch' || (p.kind === 'detail' && dialogs.canFix)"
+        type="primary"
+        :disabled="!projects.targets.length || projects.checking"
+        :loading="p.pending"
+        @click="dialogs.submit(p.kind === 'batch' ? 'enqueue' : 'start')"
+        >{{ p.kind === 'batch' ? '确认加入队列' : '开始修复' }}</el-button
+      >
+      <template v-if="p.task">
+        <el-button
+          v-if="p.task.phase === 'queued'"
+          @click="dialogs.queue('dequeue', p.uid)"
+          >移出队列</el-button
+        >
+        <template v-if="p.task.phase === 'review'">
+          <el-button :disabled="p.pending" @click="dialogs.submit('cancel')"
+            >取消提交</el-button
+          >
+          <el-button
+            type="primary"
+            :loading="p.pending"
+            @click="dialogs.submit('approve')"
+            >{{ data.demo ? '模拟提交并解决' : '提交并解决' }}</el-button
+          >
+        </template>
+        <el-button
+          v-if="dialogs.direct"
+          :disabled="p.pending"
+          @click="dialogs.submit('commitLocal')"
+          >直接提交代码</el-button
+        >
+        <el-button
+          v-if="dialogs.retry"
+          type="primary"
+          :loading="p.pending"
+          @click="dialogs.submit('retry')"
+          >{{
+            p.task.sha
+              ? '重试回写'
+              : p.task.phase === 'needs_info'
+                ? '补充并继续'
+                : p.task.phase === 'needs_verification'
+                  ? '重新验证'
+                  : '重试'
+          }}</el-button
+        >
+        <el-button
+          v-if="p.task.phase === 'done' && p.live === 'active'"
+          type="primary"
+          @click="dialogs.detail(p.task.id)"
+          >重新修复</el-button
+        >
+      </template>
+    </template></el-dialog
+  >
+</template>
