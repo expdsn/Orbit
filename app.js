@@ -62,7 +62,7 @@ import {
   SwitchButton,
 } from '@element-plus/icons-vue'
 import { api, labels, exitPage } from './ui/client.js'
-import { busy, retryable, origin, limits } from './shared.js'
+import { busy, retryable, origin as defaultOrigin, limits } from './shared.js'
 import { useProjects } from './repo-ui.js'
 import { useDialogs } from './ui/dialogs.js'
 import { render } from './ui/Board.vue.html'
@@ -356,7 +356,7 @@ const store = {
   selectable,
   busy,
   limits,
-  origin,
+  origin: computed(() => data.origin || defaultOrigin),
   projects,
   dialogs,
 }

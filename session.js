@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { busy, retryable, scopeKey, limits } from './shared.js'
+import { busy, retryable, scopeKey, limits, origin as defaultOrigin } from './shared.js'
 import pLimit from 'p-limit'
 import { history } from './history.js'
 import { getDataDir } from './platform.js'
@@ -214,6 +214,7 @@ export function session(auth, readOnly) {
       demo,
       readOnly,
       me,
+      origin: auth?.origin || defaultOrigin,
       displayName: auth?.displayName || me,
       fromEnv: !!auth?.fromEnv,
       projects: [...scopes.projects],
@@ -380,6 +381,7 @@ export function session(auth, readOnly) {
         serialization: 'advanced',
         env: {
           ...repositoryEnv(),
+          ZENTAO_ORIGIN: auth.origin || defaultOrigin,
           ZENTAO_TOKEN: auth.token,
           ZENTAO_STAMP: stamp,
           ZENTAO_BRANCH: branch,

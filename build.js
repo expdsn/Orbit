@@ -1,9 +1,11 @@
 import { fileURLToPath } from 'node:url'
+import { resolve } from 'node:path'
 import elementPlus from 'unplugin-element-plus/esbuild'
 import { build } from 'esbuild'
 import { compile } from '@vue/compiler-dom'
 import { readFile } from 'node:fs/promises'
-await build({
+
+export const buildOptions = {
   entryPoints: ['app.js', 'login.js'],
   bundle: true,
   outdir: 'dist',
@@ -34,4 +36,13 @@ await build({
       },
     },
   ],
-})
+}
+
+const isMain =
+  process.argv[1] &&
+  resolve(fileURLToPath(import.meta.url)).toLowerCase() ===
+    resolve(process.argv[1]).toLowerCase()
+
+if (isMain) {
+  await build(buildOptions)
+}

@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev": "node dev.js",
+    "dev:demo": "node dev.js --demo",
     "test": "npm run build && node --test *.test.js",
     "build": "node build.js",
     "build:sidecar": "node build-sidecar.js",

@@ -3,10 +3,11 @@
 <h1>登录禅道</h1><small>{{host}}</small>
 <el-segmented :model-value="token" :options="[{label:'账号密码',value:false},{label:'Token',value:true}]" :disabled="pending" @change="switchMode" block/>
 <el-form label-position="top" @submit.prevent="submit" :disabled="pending">
+<el-form-item label="禅道地址"><el-input v-model="origin" id="zentaoOrigin" autocomplete="url" required placeholder="http://172.18.120.92:8888"/></el-form-item>
 <el-form-item v-if="!token" label="禅道账号"><el-input v-model="account" id="username" autocomplete="username" required autofocus placeholder="输入账号"/></el-form-item>
 <el-form-item :label="token?'禅道 Token':'密码'"><el-input id="secret" v-model="secret" type="password" show-password required :autocomplete="token?'off':'current-password'" :placeholder="token?'粘贴 Token':'输入密码'"/></el-form-item>
 <el-alert type="error" v-if="message" :title="message" :closable="false"/>
 <el-button class="loginButton" type="primary" :loading="pending" native-type="submit" size="large">{{pending?'登录中…':'登录'}}</el-button>
 </el-form>
-<small>禅道使用明文 HTTP，请仅在可信内网登录。密码仅用于获取 Token，Token 由 Windows 加密保存在本机。</small>
+<small>请仅在可信网络登录。密码仅用于获取 Token，Token 由系统钥匙串加密保存在本机。</small>
 </el-card>

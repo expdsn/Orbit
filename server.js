@@ -1,4 +1,3 @@
-import { origin } from './shared.js'
 import { spawnSync } from 'node:child_process'
 import {
   readFileSync,
@@ -24,14 +23,19 @@ import {
   clearToken,
   tokenFingerprint,
   findCodexCli,
+  loadOrigin,
+  saveOrigin,
+  normalizeOrigin,
 } from './platform.js'
 
-const base = origin + '/api.php/v1'
-
 export async function login(form) {
+  const targetOrigin = form?.origin
+    ? normalizeOrigin(form.origin)
+    : loadOrigin()
+  const base = targetOrigin + '/api.php/v1'
   const fromEnv = !form && !!process.env.ZENTAO_TOKEN
-  let saved = fromEnv ? null : tokenFingerprint()
-  let token = form ? '' : process.env.ZENTAO_TOKEN || loadToken()
+  let saved = fromEnv ? null : tokenFingerprint(targetOrigin)
+  let token = form ? '' : process.env.ZENTAO_TOKEN || loadToken(targetOrigin)
   const save = !token
   if (save) {
     if (!form) return null
@@ -48,19 +52,22 @@ export async function login(form) {
   const profile = await client.call('/user')
   const me = (profile.profile ?? profile).account
   check(typeof me === 'string' && me.length, '无法确定当前账号')
+  if (form?.origin) saveOrigin(targetOrigin)
   if (save) {
-    saveToken(token)
-    saved = tokenFingerprint()
+    saveToken(token, targetOrigin)
+    saved = tokenFingerprint(targetOrigin)
   }
-  const current = () => fromEnv || (!!saved && saved === tokenFingerprint())
+  const current = () =>
+    fromEnv || (!!saved && saved === tokenFingerprint(targetOrigin))
   return {
     client,
     me,
+    origin: targetOrigin,
     token,
     current,
     fromEnv,
     logout() {
-      if (!fromEnv && current()) clearToken()
+      if (!fromEnv && current()) clearToken(targetOrigin)
     },
     displayName: clean((profile.profile ?? profile).realname) || me,
   }

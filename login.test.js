@@ -3,14 +3,17 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { serve } from './web.js'
 test('网页登录、隔离凭据、注销、换账号和只读模式', async (t) => {
-  let cleared = false
+  let cleared = false,
+    receivedOrigin = ''
   const { server, key } = serve(
     null,
     true,
-    async ({ account, secret }) => {
+    async ({ origin, account, secret }) => {
+      receivedOrigin = origin || ''
       if (secret !== 'correct') throw Error(secret)
       return {
         me: account || 'token-user',
+        origin: origin || 'http://172.18.120.92:8888',
         token: 'private-token',
         logout() {
           cleared = true
@@ -32,6 +35,8 @@ test('网页登录、隔离凭据、注销、换账号和只读模式', async (t
       body: JSON.stringify({ action, ...args }),
     })
   assert.match(await (await fetch(origin)).text(), /登录禅道/)
+  const cfg = await (await send(key, 'config')).json()
+  assert.match(cfg.origin, /^https?:\/\//)
   assert.equal((await send(key, 'list')).status, 401)
   const bad = await send(key, 'login', {
     account: 'test',
@@ -40,11 +45,18 @@ test('网页登录、隔离凭据、注销、换账号和只读模式', async (t
   assert.equal(bad.status, 400)
   assert.doesNotMatch(await bad.text(), /hidden-secret/)
   const logged = await (
-    await send(key, 'login', { account: 'test', secret: 'correct' })
+    await send(key, 'login', {
+      origin: 'https://zentao.custom.local',
+      account: 'test',
+      secret: 'correct',
+    })
   ).json()
+  assert.equal(receivedOrigin, 'https://zentao.custom.local')
   assert.deepEqual(Object.keys(logged), ['key'])
   assert.equal((await send(key, 'list')).status, 403)
-  assert.equal((await (await send(logged.key, 'list')).json()).me, 'test')
+  const listed = await (await send(logged.key, 'list')).json()
+  assert.equal(listed.me, 'test')
+  assert.equal(listed.origin, 'https://zentao.custom.local')
   assert.equal((await send(logged.key, 'start')).status, 400)
   const { loginKey } = await (await send(logged.key, 'logout')).json()
   assert.ok(cleared)

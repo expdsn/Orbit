@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { check } from './api.js'
 import { session } from './session.js'
+import { loadOrigin } from './platform.js'
 const folder = import.meta.dirname
 const files = new Map([
   ['/login.js', ['dist/login.js', 'text/javascript']],
@@ -31,6 +32,7 @@ export function serve(auth, readOnly = false, authenticate) {
   const app = Fastify({ bodyLimit, requestTimeout: 30000 })
   const server = app.server
   const credentials = z.object({
+    origin: z.string().max(256).optional(),
     account: z.string().max(256),
     secret: z
       .string()
@@ -98,6 +100,7 @@ export function serve(auth, readOnly = false, authenticate) {
       check(parsed.success, '请求格式无效')
       const input = parsed.data
       if (!state) {
+        if (input.action === 'config') return res.send({ origin: loadOrigin() })
         if (input.action !== 'login') return expired()
         check(!loggingIn, '正在登录，请稍候')
         check(
@@ -108,6 +111,7 @@ export function serve(auth, readOnly = false, authenticate) {
         loggingIn = true
         try {
           const user = await authenticate({
+            origin: input.origin,
             account: input.account,
             secret: input.secret,
           })
@@ -115,9 +119,10 @@ export function serve(auth, readOnly = false, authenticate) {
           current = session(user, readOnly)
           key = randomUUID()
           return res.send({ key })
-        } catch {
+        } catch (e) {
+          if (e?.message?.startsWith('禅道地址')) throw e
           throw Error(
-            '登录失败，请检查账号、密码或 Token，并确认已连接禅道内网。',
+            '登录失败，请检查禅道地址、账号、密码或 Token，并确认网络可达。',
           )
         } finally {
           loggingIn = false
