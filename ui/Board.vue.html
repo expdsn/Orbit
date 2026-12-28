@@ -1,25 +1,70 @@
-<el-container direction="vertical">
-<header><div class="wrap bar"><strong class="brand"><img src="/icon.svg" width="32" alt="">Orbit</strong>
-<el-menu mode="horizontal" :ellipsis="false" :default-active="tab" @select="tab=$event">
-<el-menu-item index="bugs">Bug 管理</el-menu-item>
-<el-menu-item index="jobs" v-if="!data.readOnly">修复任务 <el-badge v-if="active.length" :value="active.length" type="primary"/></el-menu-item>
-</el-menu>
-<el-button class="push" v-if="!data.readOnly" icon="FolderOpened" @click="projects.settings">项目配置</el-button>
-<el-dropdown trigger="click" @command="logout" :class="{push:data.readOnly}">
-<el-button circle aria-label="账号菜单"><el-avatar :size="34">{{(data.displayName||data.me||'我')[0]}}</el-avatar></el-button>
-<template #dropdown><el-dropdown-menu><el-dropdown-item disabled>{{data.displayName}} · {{data.me}}</el-dropdown-item><el-dropdown-item icon="SwitchButton" divided command="logout">退出登录</el-dropdown-item></el-dropdown-menu></template>
-</el-dropdown></div></header>
-<main class="wrap"><div class="bar heading"><div><h1>{{tab==='jobs'?'修复任务':greeting}}</h1><small v-if="tab==='bugs'">以下统计仅包含当前指派给你的未关闭 Bug。</small></div>
-<el-tag v-if="data.demo||data.readOnly&&data.me">{{data.demo?'演示模式':'只读模式'}}</el-tag>
-<small class="push">{{loading?'正在同步 · 已加载 '+data.bugs.length+' 条':data.synced?data.projects.length+' 个项目 · '+data.products.length+' 个产品 · 同步于 '+new Date(data.synced).toLocaleTimeString('zh-CN',{hour12:false}):''}}</small>
-<el-button icon="Refresh" :loading="loading" @click="refresh()">刷新</el-button></div>
-<el-alert v-if="notice" :title="notice" type="error" show-icon @close="notice=''"/>
-<section v-show="tab==='bugs'">
-<el-row :gutter="16"><el-col :xs="12" :sm="6" v-for="(item,i) in metrics" :key="item.name">
-<el-card class="metric" shadow="hover" role="button" tabindex="0" :class="{current:f.mine&&f.metric===i}" @click="reset(i)" @keydown.enter="reset(i)">
-<el-statistic :title="item.name" :value="item.value"/><el-icon :size="22"><component :is="item.icon"/></el-icon></el-card></el-col></el-row>
-<bug-table/></section>
-<repair-history v-if="tab==='jobs'"/>
-</main>
+<div class="appShell">
+<aside class="sidebar">
+  <div class="sidebarBrand">
+    <strong class="brand"><img src="/icon.svg" width="26" alt="">Orbit</strong>
+    <el-tag v-if="data.demo||data.readOnly&&data.me" size="small" effect="plain">{{data.demo?'演示':'只读'}}</el-tag>
+  </div>
+  <nav class="sideNav" aria-label="主导航">
+    <div class="navGroupLabel">工作区</div>
+    <button type="button" class="navItem" :class="{active:tab==='bugs'}" @click="tab='bugs'">
+      <el-icon :size="16"><Collection/></el-icon>
+      <span>Bug 管理</span>
+      <el-badge v-if="unreadAssigned.size" :value="unreadAssigned.size" type="danger" class="navBadge"/>
+    </button>
+    <button type="button" class="navItem" v-if="!data.readOnly" :class="{active:tab==='jobs'}" @click="tab='jobs'">
+      <el-icon :size="16"><Tools/></el-icon>
+      <span>修复任务</span>
+      <el-badge v-if="active.length" :value="active.length" type="primary" class="navBadge"/>
+    </button>
+    <template v-if="!data.readOnly">
+      <div class="navGroupLabel">设置</div>
+      <button type="button" class="navItem" @click="projects.settings">
+        <el-icon :size="16"><FolderOpened/></el-icon>
+        <span>项目配置</span>
+      </button>
+    </template>
+  </nav>
+  <div class="sidebarFooter">
+    <div class="userCard">
+      <el-avatar :size="30">{{(data.displayName||data.me||'我')[0]}}</el-avatar>
+      <div class="userMeta">
+        <div class="userName">{{data.displayName||data.me||'未登录'}}</div>
+        <div class="userAccount" v-if="data.me">{{data.me}}</div>
+      </div>
+      <el-button link class="logoutBtn" title="退出登录" aria-label="退出登录" @click="logout">
+        <el-icon :size="16"><SwitchButton/></el-icon>
+      </el-button>
+    </div>
+  </div>
+</aside>
+<div class="workspace">
+  <header class="topbar">
+    <div class="topbarTitle">
+      <h1>{{tab==='jobs'?'修复任务':greeting}}</h1>
+      <small v-if="tab==='bugs'">统计仅含指派给你的未关闭 Bug</small>
+    </div>
+    <div class="bar topbarActions">
+      <small class="syncInfo">{{loading?'正在同步 · 已加载 '+data.bugs.length+' 条':data.synced?data.projects.length+' 个项目 · '+data.products.length+' 个产品 · 同步于 '+new Date(data.synced).toLocaleTimeString('zh-CN',{hour12:false}):''}}</small>
+      <el-button size="small" icon="Refresh" :loading="loading" @click="refresh()">刷新</el-button>
+    </div>
+  </header>
+  <main class="content">
+    <el-alert v-if="notice" :title="notice" type="error" show-icon @close="notice=''"/>
+    <section v-show="tab==='bugs'">
+      <el-row :gutter="12">
+        <el-col :xs="12" :sm="6" v-for="(item,i) in metrics" :key="item.name">
+          <el-card class="metric" shadow="hover" role="button" tabindex="0" :class="{current:f.mine&&f.metric===i}" @click="reset(i)" @keydown.enter="reset(i)">
+            <el-statistic :title="item.name" :value="item.value"/>
+            <el-badge :is-dot="i===0&&unreadAssigned.size>0" type="danger" class="metricBadge">
+              <el-icon :size="18"><component :is="item.icon"/></el-icon>
+            </el-badge>
+          </el-card>
+        </el-col>
+      </el-row>
+      <bug-table/>
+    </section>
+    <repair-history v-if="tab==='jobs'"/>
+  </main>
+</div>
 <work-dialog/><project-settings/>
-</el-container>
+</div>

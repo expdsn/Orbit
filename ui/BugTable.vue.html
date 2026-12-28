@@ -13,7 +13,7 @@
 <el-button class="push" type="primary" :disabled="!selected.size" @click="dialogs.batch">加入修复队列</el-button></div>
 <el-table v-if="!compact" ref="table" :data="rows" row-key="id" @sort-change="s=>f.sort=s.order==='ascending'?1:s.order==='descending'?-1:0" :empty-text="loading?'正在同步禅道…':'没有符合条件的 Bug'">
 <el-table-column label="编号" width="114"><template #default="{row}"><div class="bar idCell"><el-checkbox v-if="selectable(row)" :aria-label="'选择 #'+row.id" :model-value="selected.has(row.id)" @change="pick(row.id,$event)"/><span v-else-if="!data.readOnly" class="checkSlot" aria-hidden="true"></span><ticket-link :ticket-id="row.id"/></div></template></el-table-column>
-<el-table-column label="Bug 标题" min-width="235"><template #default="{row}"><el-link underline="never" class="titleLink" @click="dialogs.detail(row.id)">{{row.title}}</el-link></template></el-table-column>
+<el-table-column label="Bug 标题" min-width="235"><template #default="{row}"><el-link underline="never" class="titleLink" @click="acknowledgeAssigned(row.id);dialogs.detail(row.id)"><el-badge v-if="unreadAssigned.has(row.id)" is-dot type="danger" class="rowDot"/>{{row.title}}</el-link></template></el-table-column>
 <el-table-column prop="name" label="所属项目 / 产品" min-width="150" show-overflow-tooltip/>
 <el-table-column prop="severity" label="严重程度" sortable="custom" width="110"><template #default="{row}"><el-tag :type="levelTypes[row.severity]||'info'">{{levels[row.severity]||levels[0]}}</el-tag></template></el-table-column>
 <el-table-column label="优先级" width="74"><template #default="{row}">{{row.pri?'P'+row.pri:'—'}}</template></el-table-column>
@@ -26,7 +26,7 @@
 <el-empty v-if="!rows.length" :description="loading?'正在同步禅道…':'没有符合条件的 Bug'"/>
 <el-card shadow="never" v-for="row in rows" :key="row.id">
 <div class="bar"><el-checkbox v-if="selectable(row)" :aria-label="'选择 #'+row.id" :model-value="selected.has(row.id)" @change="pick(row.id,$event)"/><ticket-link :ticket-id="row.id"/><el-tag :type="levelTypes[row.severity]||'info'">{{levels[row.severity]||levels[0]}}</el-tag><bug-status :row="row"/></div>
-<el-link underline="never" class="titleLink" @click="dialogs.detail(row.id)">{{row.title}}</el-link>
+<el-link underline="never" class="titleLink" @click="acknowledgeAssigned(row.id);dialogs.detail(row.id)"><el-badge v-if="unreadAssigned.has(row.id)" is-dot type="danger" class="rowDot"/>{{row.title}}</el-link>
 <div class="path">{{row.name}} · P{{row.pri||'—'}} · {{row.person||'未指派'}}</div>
 <bug-actions :row="row" list/>
 </el-card></section>

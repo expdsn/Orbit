@@ -2,6 +2,7 @@ import { createApp, reactive, computed, watch, ref, inject } from 'vue'
 import {
   ElMessage,
   ElMessageBox,
+  ElNotification,
   ElAlert,
   ElAvatar,
   ElBadge,
@@ -189,18 +190,74 @@ function pick(id, on) {
   else selected.delete(id)
 }
 const table = ref()
+let seenAssigned = null
+const unreadAssigned = reactive(new Set())
+function acknowledgeAssigned(id) {
+  if (id) unreadAssigned.delete(id)
+  else unreadAssigned.clear()
+}
+watch(
+  () => unreadAssigned.size,
+  (count) => {
+    document.title = count ? `(${count}) Orbit` : 'Orbit'
+  },
+)
+function notifyNewAssigned(incoming) {
+  const preview = incoming
+    .slice(0, 3)
+    .map((b) => `#${b.id} ${b.title}`)
+    .join('\n')
+  const suffix = incoming.length > 3 ? `\n等共 ${incoming.length} 单` : ''
+  const title = `收到 ${incoming.length} 条新指派的 Bug`
+  ElNotification({
+    title,
+    message: preview + suffix,
+    type: 'warning',
+    duration: 8000,
+    onClick() {
+      tab.value = 'bugs'
+      reset(0)
+      if (incoming.length === 1) dialogs.detail(incoming[0].id)
+    },
+  })
+  if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+    try {
+      new Notification(title, { body: preview + suffix })
+    } catch {}
+  }
+}
+function detectNewAssigned(bugs) {
+  if (!data.me) return
+  const mine = bugs.filter((b) => b.owner === data.me)
+  const mineIds = new Set(mine.map((b) => b.id))
+  for (const id of [...unreadAssigned]) {
+    if (!mineIds.has(id)) unreadAssigned.delete(id)
+  }
+  if (seenAssigned === null) {
+    seenAssigned = mineIds
+    return
+  }
+  const incoming = mine.filter((b) => !seenAssigned.has(b.id))
+  for (const id of mineIds) seenAssigned.add(id)
+  if (incoming.length) {
+    for (const b of incoming) unreadAssigned.add(b.id)
+    notifyNewAssigned(incoming)
+  }
+}
 function reset(metric = null) {
   table.value?.clearSort()
   Object.assign(f, empty(), { metric: metric ?? 0, mine: metric !== null })
   page.value = 1
+  if (metric === 0) acknowledgeAssigned()
 }
-function apply(result) {
+function apply(result, final = false) {
   for (const b of result.bugs)
     if (b.status === 'confirmed') {
       b.status = 'active'
       b.confirmed = true
     }
   Object.assign(data, result)
+  if (final) detectNewAssigned(data.bugs)
 }
 async function refresh(force = true) {
   if (loading.value) return
@@ -212,13 +269,13 @@ async function refresh(force = true) {
     : useTimeoutPoll(async () => {
         try {
           const partial = await api('progress')
-          if (!finished && partial?.bugs.length) apply(partial)
+          if (!finished && partial?.bugs.length) apply(partial, false)
         } catch {
           /* The list request reports sync failures. */
         }
       }, 1000)
   try {
-    apply(await api('list', { force }))
+    apply(await api('list', { force }), true)
     for (const id of selected)
       if (!bug(id) || !selectable(bug(id))) selected.delete(id)
   } catch (e) {
@@ -333,6 +390,8 @@ const store = {
   notice,
   metrics,
   reset,
+  unreadAssigned,
+  acknowledgeAssigned,
   search,
   refresh,
   logout,
