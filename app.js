@@ -1,4 +1,4 @@
-import { createApp, reactive, computed, watch, ref, inject } from 'vue'
+import { createApp, reactive, computed, watch, ref, inject, h } from 'vue'
 import {
   ElMessage,
   ElMessageBox,
@@ -217,28 +217,115 @@ watch(
     document.title = count ? `(${count}) Orbit` : 'Orbit'
   },
 )
-function notifyNewAssigned(incoming) {
+function openAssignedTicket(id) {
+  acknowledgeAssigned(id)
+  tab.value = 'bugs'
+  api('focusWindow').catch(() => {})
+  window.focus()
+  dialogs.detail(id)
+}
+async function ensureWebNotificationPermission() {
+  if (
+    typeof Notification !== 'undefined' &&
+    Notification.permission === 'default'
+  ) {
+    try {
+      await Notification.requestPermission()
+    } catch {}
+  }
+}
+async function notifyNewAssigned(incoming) {
   const preview = incoming
     .slice(0, 3)
     .map((b) => `#${b.id} ${b.title}`)
     .join('\n')
   const suffix = incoming.length > 3 ? `\n等共 ${incoming.length} 单` : ''
-  const title = `收到 ${incoming.length} 条新指派的 Bug`
-  ElNotification({
-    title,
-    message: preview + suffix,
-    type: 'warning',
-    duration: 8000,
-    onClick() {
-      tab.value = 'bugs'
-      reset(0)
-      if (incoming.length === 1) dialogs.detail(incoming[0].id)
-    },
-  })
-  if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-    try {
-      new Notification(title, { body: preview + suffix })
-    } catch {}
+  const sysTitle =
+    incoming.length === 1
+      ? `收到新指派 Bug #${incoming[0].id}`
+      : `收到 ${incoming.length} 条新指派的 Bug`
+  const sysBody = preview + suffix
+
+  // 1) 应用内带「去处理」按钮的持久提醒（最多展开前 3 条，超出附汇总入口）
+  const shown = incoming.slice(0, 3)
+  for (const item of shown) {
+    let instance
+    instance = ElNotification({
+      title: `新指派问题单 #${item.id}`,
+      type: 'warning',
+      duration: 0,
+      message: h('div', { class: 'notifyBody' }, [
+        h('div', { class: 'notifyTitle' }, item.title),
+        h('div', { class: 'notifyActions' }, [
+          h(
+            ElButton,
+            {
+              type: 'primary',
+              size: 'small',
+              onClick: (e) => {
+                e.stopPropagation()
+                instance?.close()
+                openAssignedTicket(item.id)
+              },
+            },
+            () => '去处理',
+          ),
+        ]),
+      ]),
+    })
+  }
+  if (incoming.length > 3) {
+    let summaryNote
+    summaryNote = ElNotification({
+      title: `还有 ${incoming.length - 3} 条新指派的 Bug`,
+      type: 'info',
+      duration: 0,
+      message: h('div', { class: 'notifyBody' }, [
+        h('div', { class: 'notifyTitle' }, `本次共收到 ${incoming.length} 条新指派问题单`),
+        h('div', { class: 'notifyActions' }, [
+          h(
+            ElButton,
+            {
+              type: 'primary',
+              size: 'small',
+              onClick: (e) => {
+                e.stopPropagation()
+                summaryNote?.close()
+                tab.value = 'bugs'
+                reset(0)
+              },
+            },
+            () => '查看全部',
+          ),
+        ]),
+      ]),
+    })
+  }
+
+  // 2) 发送系统级通知：桌面端优先由 Tauri 原生通知发送，浏览器模式走 Web Notification API
+  let nativeSent = false
+  try {
+    const res = await api('notify', { title: sysTitle, body: sysBody })
+    nativeSent = !!res?.native
+  } catch {}
+
+  if (!nativeSent && typeof Notification !== 'undefined') {
+    if (Notification.permission === 'default') {
+      await ensureWebNotificationPermission()
+    }
+    if (Notification.permission === 'granted') {
+      try {
+        const n = new Notification(sysTitle, {
+          body: sysBody,
+          icon: '/icon.svg',
+          tag: 'orbit-assigned-' + incoming[0].id,
+        })
+        n.onclick = () => {
+          n.close()
+          openAssignedTicket(incoming[0].id)
+        }
+      } catch {}
+    }
   }
 }
 function detectNewAssigned(bugs) {
@@ -284,31 +371,37 @@ function apply(result, final = false) {
   Object.assign(data, result)
   if (final) detectNewAssigned(data.bugs)
 }
-async function refresh(force = true) {
-  if (loading.value) return
-  loading.value = true
-  notice.value = ''
+let refreshing = false
+async function refresh(force = true, { silent = false } = {}) {
+  if (refreshing || loading.value) return
+  refreshing = true
+  if (!silent) {
+    loading.value = true
+    notice.value = ''
+  }
   let finished = false
-  const progress = data.bugs.length
-    ? null
-    : useTimeoutPoll(async () => {
-        try {
-          const partial = await api('progress')
-          if (!finished && partial?.bugs.length) apply(partial, false)
-        } catch {
-          /* The list request reports sync failures. */
-        }
-      }, 1000)
+  const progress =
+    silent || data.bugs.length
+      ? null
+      : useTimeoutPoll(async () => {
+          try {
+            const partial = await api('progress')
+            if (!finished && partial?.bugs.length) apply(partial, false)
+          } catch {
+            /* The list request reports sync failures. */
+          }
+        }, 1000)
   try {
     apply(await api('list', { force }), true)
     for (const id of selected)
       if (!bug(id) || !selectable(bug(id))) selected.delete(id)
   } catch (e) {
-    notice.value = e.message
+    if (!silent) notice.value = e.message
   } finally {
     finished = true
+    refreshing = false
     progress?.pause()
-    loading.value = false
+    if (!silent) loading.value = false
   }
 }
 const projects = useProjects()
@@ -454,7 +547,10 @@ const app = createApp({
   setup() {
     useEventListener(window, 'focus', syncIfStale)
     useEventListener(document, 'visibilitychange', syncIfStale)
-    useIntervalFn(syncIfStale, 120000)
+    useEventListener(window, 'pointerdown', ensureWebNotificationPermission, {
+      once: true,
+    })
+    useIntervalFn(autoSync, 60000)
     const { resume } = useTimeoutPoll(monitor, 1800, { immediate: false })
     monitor().then(resume)
     settings.load()
@@ -540,15 +636,19 @@ app.config.errorHandler = (err) => {
     ElMessage.error(err.message || String(err))
 }
 app.mount('#app')
+function autoSync() {
+  if (!data.synced || loading.value) return
+  refresh(true, { silent: true })
+}
 function syncIfStale() {
   if (
     !document.hidden &&
     !dialogs.panel &&
     !projects.open &&
     data.synced &&
-    Date.now() - data.synced > 60000
+    Date.now() - data.synced > 55000
   )
-    refresh()
+    refresh(true, { silent: true })
 }
 async function monitor() {
   try {

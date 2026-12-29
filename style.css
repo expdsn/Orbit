@@ -715,3 +715,19 @@ figure .el-image {
   width: 150px;
   flex-shrink: 0;
 }
+.notifyBody {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.notifyTitle {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #203356;
+  word-break: break-word;
+}
+.notifyActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

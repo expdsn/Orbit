@@ -37,6 +37,10 @@ const targetList = z
   .nonempty()
   .refine((rows) => new Set(rows.map((r) => r.repoId)).size === rows.length)
 const providerIds = AI_PROVIDERS.map((p) => p.id)
+const notifySchema = z.object({
+  title: z.string().min(1).max(200),
+  body: z.string().max(1000).optional(),
+})
 const aiOverrideSchema = z
   .object({
     model: z.string().max(128).optional(),
@@ -478,9 +482,40 @@ export function session(auth, readOnly) {
       return readOnly ? null : { ...projects.list(), demo }
     if (readOnly)
       check(
-        ['list', 'progress', 'tasks', 'detail', 'openTicket', 'getSettings', 'saveSettings'].includes(action),
+        [
+          'list',
+          'progress',
+          'tasks',
+          'detail',
+          'openTicket',
+          'notify',
+          'focusWindow',
+          'getSettings',
+          'saveSettings',
+        ].includes(action),
         '当前为只读模式',
       )
+    if (action === 'notify') {
+      const parsed = notifySchema.safeParse(input)
+      check(parsed.success, '通知内容无效')
+      if (process.env.ORBIT_DESKTOP === '1') {
+        process.stdout.write(
+          JSON.stringify({
+            type: 'notify',
+            title: parsed.data.title,
+            body: parsed.data.body || '',
+          }) + '\n',
+        )
+        return { ok: true, native: true }
+      }
+      return { ok: true, native: false }
+    }
+    if (action === 'focusWindow') {
+      if (process.env.ORBIT_DESKTOP === '1') {
+        process.stdout.write(JSON.stringify({ type: 'focus' }) + '\n')
+      }
+      return { ok: true }
+    }
     if (action === 'getSettings') {
       const cfg = loadConfig()
       return {
