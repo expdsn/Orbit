@@ -9,7 +9,102 @@ import {
   normalizeOrigin,
   loadOrigin,
   saveOrigin,
+  loadConfig,
+  saveConfig,
 } from './platform.js'
+import { isLegacyVersionBug } from './shared.js'
+import { buildAiInvocation, parseAiReport } from './ai-cli.js'
+
+test('isLegacyVersionBug 仅排除当前版本的遗留工单，保留历史版本遗留', () => {
+  assert.equal(isLegacyVersionBug('【V3.1.0版本遗留】【APP】导出失败', 'V3.1.0'), true)
+  assert.equal(isLegacyVersionBug('【V3.1.0】版本遗留 导出失败', '3.1.0'), true)
+  assert.equal(isLegacyVersionBug('[v3.1.0 遗留] 页面白屏', 'V3.1.0'), true)
+  assert.equal(isLegacyVersionBug('【V3.0.0版本遗留】【APP】导出失败', 'V3.1.0'), false)
+  assert.equal(isLegacyVersionBug('【V3.1.0版本遗留】【APP】导出失败', ''), false)
+  assert.equal(isLegacyVersionBug('【V3.1.0】新需求 页面白屏', 'V3.1.0'), false)
+  assert.equal(isLegacyVersionBug('【低版本兼容测试】样式错位', 'V3.1.0'), false)
+})
+
+test('ai-cli 支持主流 AI CLI 命令构造、配置保存与 JSON 报告解析', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'orbit-ai-'))
+  const prevDir = process.env.ZBUG_DATA_DIR
+  try {
+    process.env.ZBUG_DATA_DIR = dir
+    const fakeBin = join(dir, 'fake-cli')
+    writeFileSync(fakeBin, '#!/bin/sh\n')
+
+    const claude = buildAiInvocation(
+      {
+        provider: 'claude',
+        path: fakeBin,
+        model: 'claude-sonnet-4-6',
+        reasoning: 'high',
+        extraArgs: '--verbose',
+      },
+      { prompt: 'fix bug', schema: 's.json', result: 'r.json', targets: [{ path: '/a' }, { path: '/b' }] },
+    )
+    assert.equal(claude.command, fakeBin)
+    assert.ok(claude.args.includes('-p'))
+    assert.ok(claude.args.includes('--model'))
+    assert.ok(claude.args.includes('claude-sonnet-4-6'))
+    assert.ok(claude.args.includes('--effort'))
+    assert.ok(claude.args.includes('high'))
+    assert.ok(claude.args.includes('--add-dir'))
+    assert.equal(claude.usesResultFile, false)
+
+    const codex = buildAiInvocation(
+      { provider: 'codex', path: fakeBin, model: 'gpt-5.4', reasoning: 'xhigh' },
+      { prompt: 'fix bug', schema: 's.json', result: 'r.json' },
+    )
+    assert.ok(codex.args.includes('-c'))
+    assert.ok(codex.args.includes('model_reasoning_effort=xhigh'))
+
+    const gemini = buildAiInvocation(
+      { provider: 'gemini', path: fakeBin, model: 'gemini-2.5-pro' },
+      { prompt: 'fix bug', schema: 's.json', result: 'r.json' },
+    )
+    assert.ok(gemini.args.includes('--yolo'))
+    assert.ok(gemini.args.includes('gemini-2.5-pro'))
+
+    const agy = buildAiInvocation(
+      { provider: 'antigravity', path: fakeBin, model: 'gemini-4-neon-medium', reasoning: 'medium' },
+      { prompt: 'fix bug', schema: 's.json', result: 'r.json' },
+    )
+    assert.ok(agy.args.includes('--mode'))
+    assert.ok(agy.args.includes('accept-edits'))
+    assert.ok(agy.args.includes('--effort'))
+    assert.ok(agy.args.includes('medium'))
+    assert.ok(agy.args.includes('gemini-4-neon-medium'))
+    assert.equal(agy.args.at(-2), '-p')
+    assert.match(agy.args.at(-1), /fix bug/)
+    assert.equal(agy.input, '')
+
+    const qoder = buildAiInvocation(
+      { provider: 'qoder', path: fakeBin, model: 'performance' },
+      { prompt: 'fix bug', schema: 's.json', result: 'r.json' },
+    )
+    assert.ok(qoder.args.includes('--yolo'))
+    assert.ok(qoder.args.includes('performance'))
+    assert.equal(qoder.args.at(-2), '-p')
+    assert.match(qoder.args.at(-1), /fix bug/)
+
+    const parsed = parseAiReport(
+      '已完成修复\n```json\n{"verified":true,"outcome":"verified","summary":"已修复","tests":"npm test 通过"}\n```',
+    )
+    assert.equal(parsed.verified, true)
+    assert.equal(parsed.outcome, 'verified')
+
+    saveConfig({ currentVersion: 'V3.2.0', ai: { provider: 'claude', model: 'sonnet' } })
+    const loaded = loadConfig()
+    assert.equal(loaded.currentVersion, 'V3.2.0')
+    assert.equal(loaded.ai.provider, 'claude')
+    assert.equal(loaded.ai.model, 'sonnet')
+  } finally {
+    if (prevDir === undefined) delete process.env.ZBUG_DATA_DIR
+    else process.env.ZBUG_DATA_DIR = prevDir
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
 
 test('normalizeOrigin 与 loadOrigin/saveOrigin 正确规范化并持久化禅道地址', () => {
   assert.equal(

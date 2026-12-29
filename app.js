@@ -35,6 +35,8 @@ import {
   ElStatistic,
   ElTable,
   ElTableColumn,
+  ElTabs,
+  ElTabPane,
   ElTag,
   ElUpload,
 } from 'element-plus'
@@ -61,16 +63,25 @@ import {
   ArrowUp,
   Plus,
   SwitchButton,
+  Setting,
 } from '@element-plus/icons-vue'
 import { api, labels, exitPage } from './ui/client.js'
-import { busy, retryable, origin as defaultOrigin, limits } from './shared.js'
+import {
+  busy,
+  retryable,
+  origin as defaultOrigin,
+  limits,
+  isLegacyVersionBug,
+} from './shared.js'
 import { useProjects } from './repo-ui.js'
+import { useSettings } from './settings-ui.js'
 import { useDialogs } from './ui/dialogs.js'
 import { render } from './ui/Board.vue.html'
 import { render as BugTable } from './ui/BugTable.vue.html'
 import { render as RepairHistory } from './ui/RepairHistory.vue.html'
 import { render as WorkDialog } from './ui/WorkDialog.vue.html'
 import { render as ProjectSettings } from './ui/ProjectSettings.vue.html'
+import { render as SettingsView } from './ui/SettingsView.vue.html'
 import { render as Supplement } from './ui/Supplement.vue.html'
 import { render as ProjectSelect } from './ui/ProjectSelect.vue.html'
 import { render as TicketLink } from './ui/TicketLink.vue.html'
@@ -138,10 +149,14 @@ const tone = (k) =>
           : 'primary'
 const levels = ['未分级', 'S1 致命', 'S2 严重', 'S3 一般', 'S4 轻微']
 const levelTypes = ['info', 'danger', 'warning', 'primary', 'info']
+const { settings, activeProvider } = useSettings()
 const filters = [
   () => true,
   (b) => b.status === 'active',
-  (b) => b.status === 'active' && ['1', '2'].includes(b.severity),
+  (b) =>
+    b.status === 'active' &&
+    ['1', '2'].includes(b.severity) &&
+    !isLegacyVersionBug(b.title, settings.currentVersion || data.currentVersion),
   (b) => b.status === 'resolved',
 ]
 
@@ -244,6 +259,16 @@ function detectNewAssigned(bugs) {
     notifyNewAssigned(incoming)
   }
 }
+function openSettings(section = 'ai') {
+  tab.value = 'settings'
+  settings.section = section
+  settings.load()
+  if (!data.readOnly) projects.loadList()
+}
+function openTicket(id) {
+  if (data.demo) return
+  return api('openTicket', { id: String(id) })
+}
 function reset(metric = null) {
   table.value?.clearSort()
   Object.assign(f, empty(), { metric: metric ?? 0, mine: metric !== null })
@@ -298,6 +323,7 @@ const dialogs = useDialogs({
   tab,
   poll,
   projects,
+  settings,
 })
 let request = 0
 async function poll(force = false) {
@@ -390,6 +416,8 @@ const store = {
   notice,
   metrics,
   reset,
+  openSettings,
+  openTicket,
   unreadAssigned,
   acknowledgeAssigned,
   search,
@@ -417,6 +445,8 @@ const store = {
   limits,
   origin: computed(() => data.origin || defaultOrigin),
   projects,
+  settings,
+  activeProvider,
   dialogs,
 }
 const app = createApp({
@@ -427,6 +457,7 @@ const app = createApp({
     useIntervalFn(syncIfStale, 120000)
     const { resume } = useTimeoutPoll(monitor, 1800, { immediate: false })
     monitor().then(resume)
+    settings.load()
     refresh(false)
     return store
   },
@@ -465,6 +496,8 @@ for (const [name, component] of Object.entries({
   ElStatistic,
   ElTable,
   ElTableColumn,
+  ElTabs,
+  ElTabPane,
   ElTag,
   ElUpload,
   Search,
@@ -480,6 +513,7 @@ for (const [name, component] of Object.entries({
   ArrowUp,
   Plus,
   SwitchButton,
+  Setting,
 }))
   app.component(name, component)
 app.provide('store', store)
@@ -488,6 +522,7 @@ for (const [name, view] of Object.entries({
   RepairHistory,
   WorkDialog,
   ProjectSettings,
+  SettingsView,
   Supplement,
   ProjectSelect,
   TicketLink,

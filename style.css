@@ -587,3 +587,131 @@ figure .el-image {
     padding: 12px;
   }
 }
+.fieldHint {
+  display: block;
+  margin-top: 6px;
+  line-height: 1.5;
+  color: #697b99;
+}
+.providerOption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.versionBtn {
+  font-weight: 550;
+}
+.settingsPage {
+  max-width: 1120px;
+}
+.settingsCard > .el-card__body {
+  padding: 16px 22px 22px;
+}
+.settingsSectionHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.settingsSectionHeader h2 {
+  margin: 0 0 2px;
+  font-size: 16px;
+}
+.providerGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.providerCard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid #dfe6f2;
+  background: #ffffff;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
+}
+.providerCard:hover {
+  border-color: #9cb4f7;
+  background: #f9fbff;
+}
+.providerCard.selected {
+  border-color: var(--el-color-primary);
+  background: #f3f7ff;
+  box-shadow: 0 0 0 1px var(--el-color-primary);
+}
+.providerCardTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.providerName {
+  font-size: 14px;
+  color: #172644;
+}
+.providerTags {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.providerDesc {
+  font-size: 12px;
+  color: #5c6f8c;
+  line-height: 1.45;
+}
+.providerMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: auto;
+  padding-top: 4px;
+  font-size: 11.5px;
+  color: #7c8da8;
+}
+.providerPath {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.settingsForm {
+  margin-top: 10px;
+}
+.settingsActions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 6px;
+}
+.modelOption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.modelDeleteBtn {
+  padding: 0 4px;
+  font-size: 15px;
+  line-height: 1;
+}
+.addModelRow {
+  margin-top: 8px;
+  width: 100%;
+}
+.quickAiBar {
+  margin: 10px 0;
+  flex-wrap: wrap;
+}
+.quickAiModel {
+  flex: 1 1 180px;
+}
+.quickAiReasoning {
+  width: 150px;
+  flex-shrink: 0;
+}

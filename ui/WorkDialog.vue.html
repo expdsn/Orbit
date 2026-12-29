@@ -85,6 +85,40 @@
     <template
       v-if="p.kind === 'batch' || (p.kind === 'detail' && dialogs.canFix)"
     >
+      <div class="bar quickAiBar">
+        <el-tag size="small" effect="plain">{{ settings.savedProvider()?.name || settings.ai.provider }}</el-tag>
+        <el-select
+          v-model="p.aiModel"
+          size="small"
+          filterable
+          allow-create
+          default-first-option
+          clearable
+          placeholder="模型（默认）"
+          class="quickAiModel"
+        >
+          <el-option
+            v-for="m in settings.modelsFor(settings.ai.provider)"
+            :key="m"
+            :label="m"
+            :value="m"
+          />
+        </el-select>
+        <el-select
+          v-if="settings.savedProvider()?.supportsReasoning"
+          v-model="p.aiReasoning"
+          size="small"
+          placeholder="思考强度"
+          class="quickAiReasoning"
+        >
+          <el-option
+            v-for="opt in settings.reasoningOptions"
+            :key="opt.value"
+            :label="opt.value ? '思考：' + opt.label : '思考强度：默认'"
+            :value="opt.value"
+          />
+        </el-select>
+      </div>
       <el-alert
         v-if="projects.issue"
         type="error"
@@ -99,7 +133,7 @@
         {{
           data.demo
             ? '演示模式不会修改仓库或禅道。'
-            : '正文、评论、工单图片和补充材料将发送给 Codex 用于本次修复。链接仅作文本参考。验证通过后由你确认提交。'
+            : '正文、评论、工单图片和补充材料将发送给当前配置的 AI CLI 用于本次修复。链接仅作文本参考。验证通过后由你确认提交。'
         }}
       </p>
     </template>

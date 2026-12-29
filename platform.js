@@ -7,6 +7,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { saveJSON } from './io.js'
 import { origin as defaultOrigin } from './shared.js'
+import { DEFAULT_AI_CONFIG, resolveAiBinary } from './ai-cli.js'
 
 const SERVICE_NAME = 'com.orbit.zbug'
 
@@ -34,6 +35,41 @@ function configPath() {
   return join(getDataDir(), 'config.json')
 }
 
+export function loadConfig() {
+  const file = configPath()
+  let stored = {}
+  if (existsSync(file)) {
+    try {
+      const parsed = JSON.parse(readFileSync(file, 'utf8'))
+      if (parsed && typeof parsed === 'object') stored = parsed
+    } catch {}
+  }
+  const ai = {
+    ...DEFAULT_AI_CONFIG,
+    ...(stored.ai && typeof stored.ai === 'object' ? stored.ai : {}),
+  }
+  return {
+    origin: stored.origin || defaultOrigin,
+    currentVersion:
+      typeof stored.currentVersion === 'string' ? stored.currentVersion : '',
+    ai,
+  }
+}
+
+export function saveConfig(patch) {
+  const prev = loadConfig()
+  const next = {
+    ...prev,
+    ...patch,
+    ai: {
+      ...prev.ai,
+      ...(patch.ai || {}),
+    },
+  }
+  saveJSON(configPath(), next)
+  return next
+}
+
 export function loadOrigin() {
   if (process.env.ZENTAO_ORIGIN) {
     try {
@@ -42,11 +78,8 @@ export function loadOrigin() {
       return defaultOrigin
     }
   }
-  const file = configPath()
-  if (!existsSync(file)) return defaultOrigin
   try {
-    const data = JSON.parse(readFileSync(file, 'utf8'))
-    return data?.origin ? normalizeOrigin(data.origin) : defaultOrigin
+    return normalizeOrigin(loadConfig().origin)
   } catch {
     return defaultOrigin
   }
@@ -54,7 +87,7 @@ export function loadOrigin() {
 
 export function saveOrigin(input) {
   const normalized = normalizeOrigin(input)
-  saveJSON(configPath(), { origin: normalized })
+  saveConfig({ origin: normalized })
   return normalized
 }
 
@@ -93,43 +126,6 @@ export function tokenFingerprint(origin) {
 }
 
 export function findCodexCli() {
-  if (process.env.ZBUG_CODEX_PATH && existsSync(process.env.ZBUG_CODEX_PATH)) {
-    const p = process.env.ZBUG_CODEX_PATH
-    return p.endsWith('.js')
-      ? { command: process.execPath, args: [p] }
-      : { command: p, args: [] }
-  }
-
-  const fromPath = which.sync('codex', { nothrow: true })
-  if (fromPath) return { command: fromPath, args: [] }
-
-  const candidates =
-    process.platform === 'win32'
-      ? [
-          process.env.APPDATA &&
-            join(
-              process.env.APPDATA,
-              'npm',
-              'node_modules',
-              '@openai',
-              'codex',
-              'bin',
-              'codex.js',
-            ),
-        ]
-      : [
-          '/opt/homebrew/bin/codex',
-          '/usr/local/bin/codex',
-          join(homedir(), '.npm-global', 'bin', 'codex'),
-        ]
-
-  for (const candidate of candidates) {
-    if (candidate && existsSync(candidate)) {
-      return candidate.endsWith('.js')
-        ? { command: process.execPath, args: [candidate] }
-        : { command: candidate, args: [] }
-    }
-  }
-
-  return null
+  const resolved = resolveAiBinary('codex')
+  return resolved ? { command: resolved.command, args: resolved.args } : null
 }

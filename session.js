@@ -1,8 +1,10 @@
 import { z } from 'zod'
 import { busy, retryable, scopeKey, limits, origin as defaultOrigin } from './shared.js'
 import pLimit from 'p-limit'
+import open from 'open'
 import { history } from './history.js'
-import { getDataDir } from './platform.js'
+import { getDataDir, loadConfig, saveConfig } from './platform.js'
+import { AI_PROVIDERS, REASONING_EFFORTS, detectAiClis } from './ai-cli.js'
 import { fork } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import {
@@ -34,6 +36,28 @@ const targetList = z
   .array(z.object({ repoId: z.string().min(1), branch: z.string().min(1) }))
   .nonempty()
   .refine((rows) => new Set(rows.map((r) => r.repoId)).size === rows.length)
+const providerIds = AI_PROVIDERS.map((p) => p.id)
+const aiOverrideSchema = z
+  .object({
+    model: z.string().max(128).optional(),
+    reasoning: z.enum(REASONING_EFFORTS).optional(),
+  })
+  .optional()
+const settingsSchema = z.object({
+  currentVersion: z.string().max(64).optional(),
+  ai: z
+    .object({
+      provider: z.enum(providerIds),
+      model: z.string().max(128).optional(),
+      reasoning: z.enum(REASONING_EFFORTS).optional(),
+      path: z.string().max(512).optional(),
+      extraArgs: z.string().max(512).optional(),
+      modelsByProvider: z
+        .record(z.string(), z.array(z.string().min(1).max(128)).max(50))
+        .optional(),
+    })
+    .optional(),
+})
 const folder = import.meta.dirname
 const demoRows = [
   '订单列表切换分页后筛选条件被重置',
@@ -92,6 +116,7 @@ export function session(auth, readOnly) {
         item,
         targets: item.targets,
         scope: item.scope,
+        ai: item.ai,
       })
     } catch (e) {
       item.phase = 'failed'
@@ -110,9 +135,11 @@ export function session(auth, readOnly) {
       (!!t.diff || !!t.sha || t.partial === true)
     queueMicrotask(pump)
   }
-  async function enqueue({ ids, targets }) {
+  async function enqueue({ ids, targets, ai }) {
     check(batchIds.safeParse(ids).success, '请选择 1 到 50 张不同工单')
     check(catalog, '请先同步列表')
+    const parsedAi = aiOverrideSchema.safeParse(ai)
+    check(parsedAi.success, 'AI 参数格式无效')
     const repos = selectTargets(targets)
     const batch = await pLimit(limits.parallel).map(ids, async (id) => {
       const { b, row } = await live(id)
@@ -127,6 +154,7 @@ export function session(auth, readOnly) {
         scope: scopeKey(row),
         targets: repos,
         repo: repos[0].path,
+        ...(parsedAi.data ? { ai: parsedAi.data } : {}),
       }
     })
     check(valid(), '登录已失效')
@@ -216,6 +244,7 @@ export function session(auth, readOnly) {
       readOnly,
       me,
       origin: auth?.origin || defaultOrigin,
+      currentVersion: loadConfig().currentVersion,
       displayName: auth?.displayName || me,
       fromEnv: !!auth?.fromEnv,
       projects: [...scopes.projects],
@@ -254,6 +283,7 @@ export function session(auth, readOnly) {
       ]
     const targets = selectTargets(requested)
     context.targets = targets
+    if (selection.ai) context.ai = selection.ai
     const target = targets[0]
     const branch = target.branch
     if (prior?.phase === 'needs_info')
@@ -448,9 +478,53 @@ export function session(auth, readOnly) {
       return readOnly ? null : { ...projects.list(), demo }
     if (readOnly)
       check(
-        ['list', 'progress', 'tasks', 'detail'].includes(action),
+        ['list', 'progress', 'tasks', 'detail', 'openTicket', 'getSettings', 'saveSettings'].includes(action),
         '当前为只读模式',
       )
+    if (action === 'getSettings') {
+      const cfg = loadConfig()
+      return {
+        currentVersion: cfg.currentVersion,
+        ai: cfg.ai,
+        providers: detectAiClis(cfg.ai),
+      }
+    }
+    if (action === 'saveSettings') {
+      const parsed = settingsSchema.safeParse(input)
+      check(parsed.success, '配置格式无效')
+      const patch = {}
+      if (parsed.data.currentVersion !== undefined)
+        patch.currentVersion = parsed.data.currentVersion.trim()
+      if (parsed.data.ai) {
+        patch.ai = {
+          provider: parsed.data.ai.provider,
+          model: (parsed.data.ai.model || '').trim(),
+          reasoning: parsed.data.ai.reasoning || '',
+          path: (parsed.data.ai.path || '').trim(),
+          extraArgs: (parsed.data.ai.extraArgs || '').trim(),
+          ...(parsed.data.ai.modelsByProvider !== undefined
+            ? { modelsByProvider: parsed.data.ai.modelsByProvider }
+            : {}),
+        }
+      }
+      const next = saveConfig(patch)
+      return {
+        currentVersion: next.currentVersion,
+        ai: next.ai,
+        providers: detectAiClis(next.ai),
+      }
+    }
+    if (action === 'openTicket') {
+      check(!demo, '演示工单无禅道原单')
+      const ticket = String(id ?? '')
+      check(bugId.safeParse(ticket).success, '工单编号无效')
+      const url =
+        (auth?.origin || defaultOrigin) +
+        '/index.php?m=bug&f=view&bugID=' +
+        ticket
+      await open(url)
+      return { ok: true, url }
+    }
     if (action === 'inspectRepo') return projects.select(repoId)
     if (action === 'browseFolders') return browseFolders(input.path)
     if (action === 'folderShortcuts') return folderShortcuts()
@@ -632,6 +706,8 @@ export function session(auth, readOnly) {
         valid() && b.status === 'active' && snapshot(b) === stamp,
         '工单已变化，请重新打开',
       )
+      const parsedAi = aiOverrideSchema.safeParse(input.ai)
+      check(parsedAi.success, 'AI 参数格式无效')
       const scope = scopeKey(row)
       return start(id, stamp, context, null, false, {
         repoId,
@@ -639,6 +715,7 @@ export function session(auth, readOnly) {
         title: row.title,
         targets: input.targets,
         scope,
+        ai: parsedAi.data,
       })
     }
     check(action === 'detail', '未知操作')

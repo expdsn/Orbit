@@ -22,9 +22,18 @@ export function useDialogs({
   tab,
   poll,
   projects,
+  settings,
 }) {
   function open(kind, fields = {}) {
-    d.panel = { kind, note: '', files: [], pending: false, ...fields }
+    d.panel = {
+      kind,
+      note: '',
+      files: [],
+      pending: false,
+      aiModel: settings?.ai?.model || '',
+      aiReasoning: settings?.ai?.reasoning || '',
+      ...fields,
+    }
     return d.panel
   }
   async function request(p, fn) {
@@ -188,7 +197,14 @@ export function useDialogs({
           return
         }
         if (action === 'enqueue') {
-          await api(action, { ids: p.ids, targets: projects.selection() })
+          await api(action, {
+            ids: p.ids,
+            targets: projects.selection(),
+            ai: {
+              model: (p.aiModel || '').trim(),
+              reasoning: p.aiReasoning || '',
+            },
+          })
           selected.clear()
           d.close()
           tab.value = 'jobs'
@@ -216,6 +232,10 @@ export function useDialogs({
                   id: p.id,
                   targets: projects.selection(),
                   stamp: p.result.stamp,
+                  ai: {
+                    model: (p.aiModel || '').trim(),
+                    reasoning: p.aiReasoning || '',
+                  },
                 }
               : { uid: p.uid }
           if (action === 'start' || action === 'retry')

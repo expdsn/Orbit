@@ -22,11 +22,14 @@ export function useProjects() {
     address: '',
     reading: false,
     folderError: '',
+    async loadList() {
+      p.path = p.name = ''
+      Object.assign(p, await api('repos'))
+    },
     async settings() {
       p.open = true
-      p.path = p.name = ''
       p.items = []
-      Object.assign(p, await api('repos'))
+      await p.loadList()
     },
     async change(action, item) {
       const params = item

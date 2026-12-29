@@ -1,0 +1,210 @@
+<div class="settingsPage">
+  <el-card shadow="never" class="settingsCard">
+    <el-tabs v-model="settings.section" class="settingsTabs">
+      <el-tab-pane label="AI 配置" name="ai">
+        <div class="settingsSectionHeader">
+          <div>
+            <h2>AI CLI 引擎列表</h2>
+            <small>选择用于自动修复 Bug 的 AI CLI 工具，系统会自动探测本机已安装的命令。</small>
+          </div>
+          <el-button size="small" icon="Refresh" :loading="settings.loading" @click="settings.load">重新检测</el-button>
+        </div>
+
+        <div class="providerGrid">
+          <button
+            v-for="item in settings.providers"
+            :key="item.id"
+            type="button"
+            class="providerCard"
+            :class="{ selected: settings.draft.ai.provider === item.id }"
+            @click="settings.selectProvider(item.id)"
+          >
+            <div class="providerCardTop">
+              <strong class="providerName">{{item.name}}</strong>
+              <div class="providerTags">
+                <el-tag
+                  v-if="settings.ai.provider === item.id"
+                  size="small"
+                  type="primary"
+                  effect="dark"
+                >使用中</el-tag>
+                <el-tag
+                  v-if="item.id !== 'custom'"
+                  size="small"
+                  :type="item.installed ? 'success' : 'info'"
+                  effect="plain"
+                >{{item.installed ? '已安装' : '未检测到'}}</el-tag>
+              </div>
+            </div>
+            <div class="providerDesc">{{item.description}}</div>
+            <div class="providerMeta">
+              <span v-if="item.bin" class="providerBin">命令：{{item.bins?.join(' / ') || item.bin}}</span>
+              <span v-if="item.detectedPath" class="providerPath" :title="item.detectedPath">{{item.detectedPath}}</span>
+            </div>
+          </button>
+        </div>
+
+        <el-divider content-position="left">
+          当前引擎参数：{{activeProvider?.name || settings.draft.ai.provider}}
+        </el-divider>
+
+        <el-form label-position="top" class="settingsForm" @submit.prevent="settings.save">
+          <el-row :gutter="14">
+            <el-col :xs="24" :sm="12">
+              <el-form-item label="模型选择（手动添加后在下拉列表选择或删除）">
+                <el-select
+                  v-model="settings.draft.ai.model"
+                  filterable
+                  clearable
+                  style="width:100%"
+                  no-data-text="暂无模型，请在下方手动添加"
+                  placeholder="留空使用该 CLI 默认模型"
+                >
+                  <el-option
+                    v-for="m in settings.currentModels()"
+                    :key="m"
+                    :label="m"
+                    :value="m"
+                  >
+                    <div class="modelOption">
+                      <span>{{m}}</span>
+                      <el-button
+                        link
+                        type="danger"
+                        size="small"
+                        class="modelDeleteBtn"
+                        title="从列表删除此模型"
+                        @click.stop="settings.removeModel(m)"
+                      >×</el-button>
+                    </div>
+                  </el-option>
+                </el-select>
+                <div class="bar addModelRow">
+                  <el-input
+                    v-model="settings.newModel"
+                    size="small"
+                    maxlength="128"
+                    clearable
+                    placeholder="输入模型名称后点添加"
+                    @keyup.enter="settings.addModel"
+                  />
+                  <el-button
+                    size="small"
+                    icon="Plus"
+                    :disabled="!settings.newModel.trim()"
+                    @click="settings.addModel"
+                  >添加模型</el-button>
+                </div>
+              </el-form-item>
+            </el-col>
+            <el-col :xs="24" :sm="12">
+              <el-form-item v-if="activeProvider?.supportsReasoning" label="默认思考强度（选填）">
+                <el-select
+                  v-model="settings.draft.ai.reasoning"
+                  style="width:100%"
+                  placeholder="默认（由 CLI 自行决定）"
+                >
+                  <el-option
+                    v-for="opt in settings.reasoningOptions"
+                    :key="opt.value"
+                    :label="opt.label"
+                    :value="opt.value"
+                  />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="可执行文件路径（选填）">
+                <el-input
+                  v-model="settings.draft.ai.path"
+                  maxlength="512"
+                  clearable
+                  :placeholder="settings.draft.ai.provider==='custom'?'必填：CLI 命令名或完整路径':'留空自动从 PATH 检测'"
+                />
+              </el-form-item>
+            </el-col>
+          </el-row>
+
+          <el-form-item label="额外启动参数（选填）">
+            <el-input
+              v-model="settings.draft.ai.extraArgs"
+              maxlength="512"
+              clearable
+              placeholder="空格分隔（自定义模式支持 {promptFile} {result} {model} {reasoning}）"
+            />
+          </el-form-item>
+
+          <div class="settingsActions">
+            <el-button type="primary" :loading="settings.saving" @click="settings.save">保存 AI 配置</el-button>
+          </div>
+        </el-form>
+      </el-tab-pane>
+
+      <el-tab-pane label="版本管理" name="version">
+        <div class="settingsSectionHeader">
+          <div>
+            <h2>当前版本管理</h2>
+            <small>用于排除当前版本已定性为「版本遗留」的工单，历史版本遗留工单会正常保留。</small>
+          </div>
+        </div>
+        <el-form label-position="top" class="settingsForm" @submit.prevent="settings.save">
+          <el-form-item label="当前开发版本">
+            <el-input
+              v-model="settings.draft.currentVersion"
+              maxlength="64"
+              clearable
+              style="max-width: 420px"
+              placeholder="例如：V3.1.0（留空则不排除任何遗留工单）"
+            />
+            <small class="fieldHint">
+              仅当 Bug 标题标注为当前版本的遗留（如当前版本设为 V3.1.0 时，标题含【V3.1.0版本遗留】），才不会计入「致命 / 严重（激活）」统计卡和筛选列表；历史版本遗留（如【V3.0.0版本遗留】）会正常显示。
+            </small>
+          </el-form-item>
+          <div class="settingsActions">
+            <el-button type="primary" :loading="settings.saving" @click="settings.save">保存版本配置</el-button>
+          </div>
+        </el-form>
+      </el-tab-pane>
+
+      <el-tab-pane v-if="!data.readOnly" label="代码项目" name="projects">
+        <div class="settingsSectionHeader">
+          <div>
+            <h2>代码项目配置</h2>
+            <small>{{data.demo?'演示配置仅在本次服务有效。':'目录保存在本机，修复时优先选择上次使用的项目。'}}</small>
+          </div>
+        </div>
+        <el-form label-position="top" @submit.prevent="projects.change('addRepo')">
+          <el-form-item label="Git 仓库目录">
+            <el-input v-model="projects.path" placeholder="粘贴本地路径，或选择目录" clearable>
+              <template #append>
+                <el-button icon="FolderOpened" @click="projects.browse">选择目录</el-button>
+              </template>
+            </el-input>
+          </el-form-item>
+          <div class="bar">
+            <el-input v-model="projects.name" maxlength="64" placeholder="项目别名（选填）"/>
+            <el-button native-type="submit" icon="Plus" type="primary" :disabled="!projects.path.trim()" :loading="projects.saving">添加项目</el-button>
+          </div>
+        </el-form>
+        <el-divider content-position="left">已添加的项目</el-divider>
+        <el-table :data="projects.items" empty-text="还没有添加代码项目" :show-header="false">
+          <el-table-column min-width="180">
+            <template #default="{row}">
+              <b>{{row.name}}</b>
+              <el-tag size="small" v-if="row.temporary||row.id===projects.preferred">{{row.temporary?'启动目录':'默认'}}</el-tag>
+              <div class="path">{{row.path}}</div>
+            </template>
+          </el-table-column>
+          <el-table-column width="210" align="right">
+            <template #default="{row}">
+              <el-button v-if="row.temporary" link type="primary" @click="projects.change('addRepo',row)">保存项目</el-button>
+              <template v-else>
+                <el-button v-if="row.id!==projects.preferred" link type="primary" @click="projects.change('defaultRepo',row)">设为默认</el-button>
+                <el-button link type="primary" @click="projects.change('renameRepo',row)">改名</el-button>
+                <el-button link type="danger" @click="projects.change('removeRepo',row)">移除</el-button>
+              </template>
+            </template>
+          </el-table-column>
+        </el-table>
+      </el-tab-pane>
+    </el-tabs>
+  </el-card>
+</div>

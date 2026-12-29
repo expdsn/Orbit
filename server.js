@@ -22,11 +22,12 @@ import {
   saveToken,
   clearToken,
   tokenFingerprint,
-  findCodexCli,
+  loadConfig,
   loadOrigin,
   saveOrigin,
   normalizeOrigin,
 } from './platform.js'
+import { buildAiInvocation, parseAiReport } from './ai-cli.js'
 
 export async function login(form) {
   const targetOrigin = form?.origin
@@ -75,7 +76,7 @@ export async function login(form) {
 
 function runFix(
   b,
-  { note = '', files = [], previous, verifyOnly, targets = [] } = {},
+  { note = '', files = [], previous, verifyOnly, targets = [], ai } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'zbug-'))
   const result = join(dir, 'result.json'),
@@ -98,8 +99,12 @@ function runFix(
         additionalProperties: false,
       }),
     )
-    const codex = findCodexCli()
-    check(codex, '请先安装 @openai/codex 并确保 codex 在 PATH 中')
+    const savedAi = loadConfig().ai
+    const aiConfig = {
+      ...savedAi,
+      ...(ai?.model !== undefined ? { model: ai.model } : {}),
+      ...(ai?.reasoning !== undefined ? { reasoning: ai.reasoning } : {}),
+    }
     const imageArgs = files.flatMap(({ type, buffer }, i) => {
       check(
         ['png', 'jpeg', 'webp'].includes(type) && Buffer.isBuffer(buffer),
@@ -135,30 +140,55 @@ function runFix(
         supplementalNote: note || undefined,
         previousAttempt: previous,
       })
+    const promptFile = join(dir, 'prompt.txt')
+    writeFileSync(promptFile, prompt, 'utf8')
+    const invocation = buildAiInvocation(aiConfig, {
+      prompt,
+      schema,
+      result,
+      targets,
+      imageArgs,
+      promptFile,
+    })
     const env = { ...process.env }
     for (const k of Object.keys(env)) if (/^zentao_/i.test(k)) delete env[k]
-    const child = spawnSync(
-      codex.command,
-      [
-        ...codex.args,
-        'exec',
-        ...targets.slice(1).flatMap((t) => ['--add-dir', t.path]),
-        ...imageArgs,
-        '--sandbox',
-        'workspace-write',
-        '--output-schema',
-        schema,
-        '-o',
-        result,
-        '-',
-      ],
-      { env, input: prompt, stdio: ['pipe', 'inherit', 'inherit'] },
+    const needShell =
+      process.platform === 'win32' &&
+      /\.(cmd|bat)$/i.test(invocation.command)
+    const child = spawnSync(invocation.command, invocation.args, {
+      env,
+      input: invocation.input,
+      encoding: 'utf8',
+      shell: needShell,
+      stdio: invocation.usesResultFile
+        ? ['pipe', 'inherit', 'pipe']
+        : ['pipe', 'pipe', 'pipe'],
+    })
+    if (child.stderr) process.stderr.write(child.stderr)
+    const detail = clean(
+      child.error?.message ||
+        String(child.stderr || '')
+          .trim()
+          .split(/\r?\n/)
+          .slice(-4)
+          .join(' | '),
     )
-    check(
-      child.status === 0 && existsSync(result),
-      'Codex 未完成，保留工作区供检查',
-    )
-    const report = JSON.parse(readFileSync(result, 'utf8'))
+    let report
+    if (invocation.usesResultFile) {
+      check(
+        child.status === 0 && existsSync(result),
+        'AI CLI 未完成，保留工作区供检查' + (detail ? '：' + detail : ''),
+      )
+      report = JSON.parse(readFileSync(result, 'utf8'))
+    } else {
+      check(
+        child.status === 0,
+        'AI CLI 执行失败，保留工作区供检查' + (detail ? '：' + detail : ''),
+      )
+      report = existsSync(result)
+        ? JSON.parse(readFileSync(result, 'utf8'))
+        : parseAiReport(child.stdout)
+    }
     process.send?.({
       report: clean(report.summary) + '\n验证 ' + clean(report.tests),
     })

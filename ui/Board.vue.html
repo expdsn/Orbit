@@ -16,13 +16,11 @@
       <span>修复任务</span>
       <el-badge v-if="active.length" :value="active.length" type="primary" class="navBadge"/>
     </button>
-    <template v-if="!data.readOnly">
-      <div class="navGroupLabel">设置</div>
-      <button type="button" class="navItem" @click="projects.settings">
-        <el-icon :size="16"><FolderOpened/></el-icon>
-        <span>项目配置</span>
-      </button>
-    </template>
+    <div class="navGroupLabel">设置</div>
+    <button type="button" class="navItem" :class="{active:tab==='settings'}" @click="openSettings()">
+      <el-icon :size="16"><Setting/></el-icon>
+      <span>系统设置</span>
+    </button>
   </nav>
   <div class="sidebarFooter">
     <div class="userCard">
@@ -40,10 +38,12 @@
 <div class="workspace">
   <header class="topbar">
     <div class="topbarTitle">
-      <h1>{{tab==='jobs'?'修复任务':greeting}}</h1>
+      <h1>{{tab==='jobs'?'修复任务':tab==='settings'?'系统设置':greeting}}</h1>
       <small v-if="tab==='bugs'">统计仅含指派给你的未关闭 Bug</small>
+      <small v-else-if="tab==='settings'">统一管理 AI CLI 引擎、当前开发版本与代码项目</small>
     </div>
     <div class="bar topbarActions">
+      <el-button size="small" plain class="versionBtn" @click="openSettings('version')">{{settings.currentVersion||data.currentVersion?'版本 '+(settings.currentVersion||data.currentVersion):'设置当前版本'}}</el-button>
       <small class="syncInfo">{{loading?'正在同步 · 已加载 '+data.bugs.length+' 条':data.synced?data.projects.length+' 个项目 · '+data.products.length+' 个产品 · 同步于 '+new Date(data.synced).toLocaleTimeString('zh-CN',{hour12:false}):''}}</small>
       <el-button size="small" icon="Refresh" :loading="loading" @click="refresh()">刷新</el-button>
     </div>
@@ -64,6 +64,7 @@
       <bug-table/>
     </section>
     <repair-history v-if="tab==='jobs'"/>
+    <settings-view v-if="tab==='settings'"/>
   </main>
 </div>
 <work-dialog/><project-settings/>

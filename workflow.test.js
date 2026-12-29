@@ -157,6 +157,7 @@ for (const scenario of ['web', 'local', 'multi', 'multiPartial'])
             timeout: multi ? 60000 : 20000,
             env: {
               ...process.env,
+              ZBUG_DATA_DIR: dir,
               ZENTAO_TOKEN: 'mock',
               ZBUG_CODEX_PATH: hook,
               SCENARIO: result,

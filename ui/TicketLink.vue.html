@@ -5,5 +5,6 @@
   "
   target="_blank"
   rel="noopener noreferrer"
-  :title="data.demo ? '演示工单' : '在禅道打开原单'"
+  :title="data.demo ? '演示工单' : '在默认浏览器打开禅道原单'"
+  @click.prevent="!data.demo && openTicket(ticketId)"
 >#{{ticketId}}</el-link>
